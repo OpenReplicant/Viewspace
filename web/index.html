@@ -1,0 +1,46 @@
+<!doctype html>
+<!-- Substrate's desktop: an MCP Apps host with windows. The launcher lists every connected server's ui:// views; a view
+     opens in a Dockview panel (floating or tabbed) as a sandboxed iframe on the sandbox origin (config.json).
+     No inline script or style: the page's CSP is `script-src 'self'; style-src 'self'` (README). Alpine's CSP build,
+     Dockview and the launcher idea come from the Knowledge Kernel's desktop shell (Apache-2.0, modules/ui/web). -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Substrate</title>
+<link rel="stylesheet" href="vendor/dockview-8.6.2.css">
+<link rel="stylesheet" href="style.css">
+<script type="module" src="app.js"></script>
+</head>
+<body x-data="desk" x-cloak>
+<header>
+  <h1>Substrate</h1>
+  <span class="muted" x-text="status"></span>
+  <span class="spacer"></span>
+  <button type="button" @click="resetLayout">Reset layout</button>
+</header>
+<p class="alert" role="alert" x-show="hasError" x-text="error"></p>
+<div class="desk">
+  <nav aria-label="Launcher">
+    <template x-for="g in groups" :key="g.name">
+      <div class="group">
+        <h2 x-text="g.title"></h2>
+        <p class="muted note" x-show="g.note" x-text="g.note"></p>
+        <template x-for="v in g.views" :key="v.key">
+          <button type="button" class="entry" @click="openView(v)" x-text="v.title"></button>
+        </template>
+      </div>
+    </template>
+    <details class="layout">
+      <summary>Layout (JSON)</summary>
+      <textarea aria-label="Layout JSON" spellcheck="false" x-model="layoutText"></textarea>
+      <div class="row">
+        <button type="button" @click="showLayout">Show current</button>
+        <button type="button" @click="applyLayout">Apply</button>
+      </div>
+    </details>
+  </nav>
+  <main id="dock" class="dockview-theme-light"></main>
+</div>
+</body>
+</html>
