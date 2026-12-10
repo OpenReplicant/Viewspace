@@ -1,29 +1,52 @@
-// Substrate's desktop: an MCP Apps host with windows (D3). Ported in spirit from the Knowledge Kernel's desktop shell
-// (repos/kernel modules/ui/web, Apache-2.0): a launcher on the left, windows over the rest, Alpine's CSP build and no
-// inline script or style. The Kernel's sign-in, review queue, change sets and kk_* calls are not here.
+// Substrate's desktop: an MCP Apps host (D3). Home shows what Substrate is, one card per product with its live status
+// and its views; a view opens docked in the workspace (Dockview), the first filling it, the second split beside it,
+// later ones as tabs. Floating stays available through Dockview's own controls but is never the default. The layout is
+// Dockview's JSON, kept in localStorage and readable/settable as window.desktop.layout (an agent may propose one);
+// the Developer drawer shows it, the servers and the bridge's log. Alpine's CSP build, no inline script or style.
+// Ported in spirit from the Knowledge Kernel's desktop shell (repos/kernel modules/ui/web, Apache-2.0).
 //
-// Each server in servers.json is an MCP server on this origin (Streamable HTTP). The launcher lists its ui:// views;
-// opening one makes a Dockview panel holding a sandboxed iframe (bridge.js). The layout is Dockview's JSON, kept in
-// localStorage and readable/settable as window.desktop.layout (an agent may propose one later).
+// Each server in servers.json is an MCP server on this origin (Streamable HTTP). A view is one of its ui:// resources;
+// opening one makes a Dockview panel holding a sandboxed iframe (bridge.js).
 import Alpine from './vendor/alpine-csp-3.17.5.esm.min.js';
 import { createDockview, themeDark, themeLight } from './vendor/dockview-core-8.6.2.esm.min.js';
 import { McpClient, APP_MIME } from './js/mcp-client.js';
 import { ViewHost } from './js/bridge.js';
-import { viewUri, uiMeta, cleanOrigin, isObj } from './js/bridge-core.js';
+import { viewUri, uiMeta, cleanOrigin, isObj, styleVariables } from './js/bridge-core.js';
+import { LAYOUT_KEY, MIN_SIZE, layoutProblems, placeNewView } from './js/layout.js';
 
-const LAYOUT_KEY = 'substrate.desktop.layout.v1';
-const servers = new Map();   // name -> {name, title, client, ready: Promise, views: Map(uri -> view), error}
+// What each product is, in a line, and what its views show. servers.json may override any of it per server
+// (`title`, `about`, `viewTitles`), so another composition can describe its own servers.
+const PRODUCTS = {
+  cascode: { title: 'Cascode', about: 'Fast decisions that learn: System 1 skills, and when they escalate to System 2 or to you.',
+             viewTitles: { 'ui://cascode/skills': 'Skills' } },
+  graphboard: { title: 'graphboard', about: 'Memory and knowledge as a graph: what the agent remembers, with its sources.',
+                viewTitles: { 'ui://graphboard/board': 'Memory graph' } },
+  morphogen: { title: 'Morphogen', about: 'Measures and judges changes, so the agent never grades its own work.' },
+  fixture: { title: 'Fixture', about: 'A test server with one view (desktop/dev/fixture_server.py).' },
+};
+const START_HINT = 'Start it with scripts/desktop.sh, which starts all three products and this page.';
+
+const servers = new Map();   // name -> {name, title, about, viewTitles, client, ready, views, tools, state, error}
+const hosts = new Set();     // the open views' ViewHosts (for theme changes)
 let dock = null;
 let sandboxOrigin = null;
 let restoring = false;
 const audit = [];
+let auditCount = 0;
 
 const store = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* storage blocked */ } };
 const stored = k => { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } };
 const debounce = (fn, ms) => { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; };
-const dark = () => window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+const darkQuery = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+const theme = () => (darkQuery && darkQuery.matches ? 'dark' : 'light');
+// The desktop's own palette, as the MCP Apps standard variables (style.css defines them for both themes).
+const hostStyles = () => {
+  const cs = getComputedStyle(document.documentElement);
+  return { variables: styleVariables(k => cs.getPropertyValue(k)) };
+};
 
 function onAudit(entry) {
+  entry.n = ++auditCount;
   audit.push(entry);
   if (audit.length > 500) audit.shift();
   console.debug('[view]', entry);
@@ -34,15 +57,17 @@ const requiredArgs = tool => (isObj(tool.inputSchema) && Array.isArray(tool.inpu
 // What a server offers: its listed ui:// resources, plus any ui:// a tool links to (UI-only resources may go unlisted).
 function collectViews(server, resources, tools) {
   const views = new Map();
+  const titled = (uri, fallback) => server.viewTitles[uri] || fallback || uri;
   for (const r of resources) {
     if (typeof r.uri === 'string' && r.uri.startsWith('ui://') && r.mimeType === APP_MIME) {
-      views.set(r.uri, { key: `${server.name}|${r.uri}`, server: server.name, uri: r.uri, title: r.title || r.name || r.uri, meta: r._meta, tools: [] });
+      views.set(r.uri, { key: `${server.name}|${r.uri}`, server: server.name, uri: r.uri, title: titled(r.uri, r.title || r.name),
+                         description: r.description || '', meta: r._meta, tools: [] });
     }
   }
   for (const t of tools) {
     const uri = viewUri(t);
     if (!uri) continue;
-    if (!views.has(uri)) views.set(uri, { key: `${server.name}|${uri}`, server: server.name, uri, title: t.title || t.name, tools: [] });
+    if (!views.has(uri)) views.set(uri, { key: `${server.name}|${uri}`, server: server.name, uri, title: titled(uri, t.title || t.name), description: '', tools: [] });
     views.get(uri).tools.push(t);
   }
   return views;
@@ -57,8 +82,8 @@ async function connect(server) {
   server.views = collectViews(server, resources, tools);
 }
 
-// The tool whose result the view is shown with when it is opened from the launcher: one the model may use, read-only,
-// with no required input. Anything else is not called on open (a launcher click must not have side effects).
+// The tool whose result the view is shown with when it is opened: one the model may use, read-only, with no required
+// input. Anything else is not called on open (opening a view must not have side effects).
 function openingTool(view) {
   return view.tools.find(t => {
     const vis = uiMeta(t).visibility;
@@ -69,11 +94,11 @@ function openingTool(view) {
 
 const decode = c => c.text !== undefined ? c.text : new TextDecoder().decode(Uint8Array.from(atob(c.blob || ''), ch => ch.charCodeAt(0)));
 
-function message(el, text) {
-  el.replaceChildren(Object.assign(document.createElement('p'), { className: 'msg', textContent: text }));
+function message(el, text, bad = false) {
+  el.replaceChildren(Object.assign(document.createElement('p'), { className: bad ? 'msg bad' : 'msg', textContent: text }));
 }
 
-// One Dockview panel's content. params: {server, uri}.
+// One Dockview panel's content. params: {server, uri, product}.
 function viewPanel() {
   const element = document.createElement('div');
   element.className = 'view-panel';
@@ -81,16 +106,16 @@ function viewPanel() {
   async function load(params) {
     message(element, 'Opening…');
     const server = servers.get(params.server);
-    if (!server) return message(element, `No server "${params.server}" in servers.json.`);
-    if (!sandboxOrigin) return message(element, 'No sandbox origin (config.json "sandboxOrigin"): views cannot be shown. See desktop/README.md.');
-    try { await server.ready; } catch (e) { return message(element, `${server.title} is not reachable: ${e.message}`); }
+    if (!server) return message(element, `This view belongs to "${params.server}", which this desktop does not connect to (servers.json).`, true);
+    if (!sandboxOrigin) return message(element, 'Views cannot be shown: config.json has no sandbox origin. See desktop/README.md.', true);
+    try { await server.ready; } catch (e) { return message(element, `${server.title} is not running, so this view cannot load. ${START_HINT}`, true); }
     const view = server.views.get(params.uri);
-    if (!view) return message(element, `${server.title} no longer offers ${params.uri}.`);
+    if (!view) return message(element, `${server.title} no longer offers this view (${params.uri}).`, true);
     let res;
     try { res = (await server.client.readResource(view.uri)).contents[0]; }
-    catch (e) { return message(element, `Could not read ${view.uri}: ${e.message}`); }
+    catch (e) { return message(element, `${server.title} could not send this view: ${e.message}`, true); }
     if (gone) return;
-    if (!res || res.mimeType !== APP_MIME) return message(element, `${view.uri} is not an MCP App resource (${res && res.mimeType}).`);
+    if (!res || res.mimeType !== APP_MIME) return message(element, `${view.uri} is not an MCP App view (${res && res.mimeType}).`, true);
     const tool = openingTool(view);
     element.replaceChildren();
     host = new ViewHost({
@@ -98,89 +123,213 @@ function viewPanel() {
       resource: { uri: view.uri, html: decode(res), meta: res._meta || view.meta, title: view.title },
       tools: () => server.tools, tool: tool || undefined, toolArgs: {},
       toolResult: tool ? server.client.callTool(tool.name, {}) : undefined,
-      theme: dark() ? 'dark' : 'light', onAudit,
+      theme: theme(), styles: hostStyles, onAudit,
     }).start();
+    hosts.add(host);
     observer = new ResizeObserver(debounce(() => host && host.contextChanged(), 150));
     observer.observe(element);
   }
   return {
     element,
     init(p) { load(p.params || {}); },
-    dispose() { gone = true; if (observer) observer.disconnect(); if (host) host.dispose('panel closed'); },
+    dispose() { gone = true; if (observer) observer.disconnect(); if (host) { hosts.delete(host); host.dispose('panel closed'); } },
   };
 }
 
+// A tab that says what the view shows, with its product as a small badge. Dockview's default tab classes are kept,
+// so dragging, the active state and the close button behave as Dockview's own.
+function viewTab() {
+  const element = document.createElement('div');
+  element.className = 'dv-default-tab';
+  const content = document.createElement('div');
+  content.className = 'dv-default-tab-content vtab-content';
+  const title = Object.assign(document.createElement('span'), { className: 'vtab-title' });
+  const badge = Object.assign(document.createElement('span'), { className: 'vtab-badge' });
+  content.append(title, badge);
+  const action = document.createElement('div');
+  action.className = 'dv-default-tab-action';
+  action.setAttribute('role', 'button');
+  action.setAttribute('tabindex', '-1');
+  const NS = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(NS, 'svg');
+  svg.setAttribute('width', '11'); svg.setAttribute('height', '11'); svg.setAttribute('viewBox', '0 0 11 11'); svg.setAttribute('aria-hidden', 'true');
+  const x = document.createElementNS(NS, 'path');
+  x.setAttribute('d', 'M1.5 1.5l8 8M9.5 1.5l-8 8'); x.setAttribute('stroke', 'currentColor'); x.setAttribute('stroke-width', '1.4'); x.setAttribute('fill', 'none');
+  svg.append(x); action.append(svg);
+  element.append(content, action);
+  const subs = [];
+  const render = t => { title.textContent = t || ''; action.setAttribute('aria-label', `Close ${t || 'view'}`); };
+  return {
+    element,
+    init(p) {
+      render(p.title);
+      badge.textContent = (p.params && p.params.product) || '';
+      subs.push(p.api.onDidTitleChange(e => render(e.title)));
+      action.addEventListener('pointerdown', e => e.preventDefault());
+      action.addEventListener('click', e => { e.preventDefault(); p.api.close(); });
+    },
+    dispose() { subs.forEach(s => s.dispose()); },
+  };
+}
+
+// The groups now in the workspace, with their size and where they sit.
+const groups = () => dock.groups.map(g => ({ id: g.id, location: g.api.location.type, width: Math.round(g.api.width),
+                                              height: Math.round(g.api.height), panels: g.panels.map(p => p.id) }));
+
+// Apply a layout only when its JSON is sound and, once applied, every group is big enough to read; otherwise go back
+// to the empty workspace (Home). Returns the problems found (empty when applied).
+function applyLayout(json) {
+  const problems = layoutProblems(json);
+  if (!problems.length) {
+    restoring = true;
+    try {
+      dock.fromJSON(json);
+      for (const g of groups()) {
+        if (g.location === 'popout') problems.push('popout windows are not restored');
+        // 0 means not laid out yet (the page is still hidden): the JSON check above covers that case
+        else if ((g.width > 0 && g.width < MIN_SIZE.width) || (g.height > 0 && g.height < MIN_SIZE.height)) problems.push(`a ${g.location} group of ${g.width}x${g.height} is too small`);
+      }
+    } catch (e) { problems.push(e.message); }
+    if (problems.length) dock.clear();
+    restoring = false;
+  }
+  return problems;
+}
+
 function mountDock() {
-  const el = document.getElementById('dock');
-  dock = createDockview(el, {
-    theme: dark() ? themeDark : themeLight,
+  dock = createDockview(document.getElementById('dock'), {
+    theme: theme() === 'dark' ? themeDark : themeLight,
     defaultRenderer: 'always',   // keep each panel's iframe in place when panels are moved (re-parenting reloads a frame)
     createComponent: () => viewPanel(),
+    defaultTabComponent: 'viewTab',
+    createTabComponent: o => (o.name === 'viewTab' ? viewTab() : undefined),
   });
-  const save = debounce(() => { if (!restoring) store(LAYOUT_KEY, dock.toJSON()); }, 300);
+  const save = debounce(() => { if (!restoring) store(LAYOUT_KEY, dock.panels.length ? dock.toJSON() : null); }, 300);
   dock.onDidLayoutChange(save);
   const saved = stored(LAYOUT_KEY);
   if (saved) {
-    restoring = true;
-    try { dock.fromJSON(saved); } catch (e) { console.warn('layout not restored', e); dock.clear(); }
-    restoring = false;
+    const problems = applyLayout(saved);
+    if (problems.length) { console.warn('saved layout not restored:', problems); store(LAYOUT_KEY, null); }
   }
 }
 
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+
 Alpine.data('desk', () => ({
-  status: 'Connecting…', error: '', layoutText: '', states: [],
+  error: '', layoutText: '', states: [], showHome: true, openCount: 0, activeKey: '', devOpen: false,
+  agentRoot: '', logRows: [], serverRows: [],
 
   get hasError() { return this.error !== ''; },
-  get groups() { return this.states; },
+  get hasRoot() { return this.agentRoot !== ''; },
+  get hasOpen() { return this.openCount > 0; },
+  get openText() { return `${plural(this.openCount, 'view is', 'views are')} open.`; },
+  get homeCurrent() { return this.showHome ? 'page' : 'false'; },
+  get homeLinkClass() { return this.showHome ? 'current' : ''; },
+  get devExpanded() { return this.devOpen ? 'true' : 'false'; },
+  get products() { return this.states; },
+  get views() {
+    return this.states.flatMap(p => p.views).map(v => ({ ...v, navClass: !this.showHome && v.key === this.activeKey ? 'current' : '' }));
+  },
+  get healthClass() {
+    const s = this.states.filter(p => p.state !== 'checking');
+    if (!s.length) return '';
+    const up = s.filter(p => p.state === 'up').length;
+    return up === this.states.length ? 'ok' : up === 0 ? 'down' : 'partial';
+  },
+  get healthText() {
+    if (!this.states.length) return 'No servers';
+    if (this.states.some(p => p.state === 'checking')) return 'Connecting…';
+    const up = this.states.filter(p => p.state === 'up').length;
+    return up === this.states.length ? `All ${this.states.length} running` : `${up} of ${this.states.length} running`;
+  },
+  get healthTip() { return this.states.map(p => `${p.title}: ${p.statusText}`).join('\n'); },
 
   async init() {
     mountDock();
     window.desktop = {
       get layout() { return dock.toJSON(); },
-      setLayout(json) { restoring = true; try { dock.fromJSON(json); } finally { restoring = false; } store(LAYOUT_KEY, dock.toJSON()); },
-      audit, servers,
+      setLayout: json => { const p = applyLayout(json); if (p.length) throw new Error(p.join('; ')); store(LAYOUT_KEY, dock.toJSON()); this.syncOpen(); },
+      groups, audit, servers,
     };
+    const sync = () => this.syncOpen();
+    dock.onDidAddPanel(sync); dock.onDidRemovePanel(sync); dock.onDidActivePanelChange(sync);
+    this.syncOpen();
+    this.showHome = this.openCount === 0;
+    if (darkQuery && darkQuery.addEventListener) {
+      darkQuery.addEventListener('change', () => {
+        dock.updateOptions({ theme: theme() === 'dark' ? themeDark : themeLight });
+        for (const h of hosts) h.themeChanged(theme());
+      });
+    }
+
     let list = [], config = {};
     try { list = await (await fetch('servers.json', { cache: 'no-store' })).json(); } catch (e) { this.error = 'servers.json could not be read: ' + e.message; }
     try { config = await (await fetch('config.json', { cache: 'no-store' })).json(); } catch (e) { config = {}; }
     sandboxOrigin = cleanOrigin(config.sandboxOrigin, location.origin);
-    if (!sandboxOrigin) this.error = this.error || 'No valid sandboxOrigin in config.json (an origin other than this page\'s): views cannot be shown.';
+    if (!sandboxOrigin) this.error = this.error || 'Views cannot be shown: config.json has no valid sandbox origin (an origin other than this page\'s).';
+    if (typeof config.agentRoot === 'string') this.agentRoot = config.agentRoot;
     for (const s of Array.isArray(list) ? list : []) {
       if (!isObj(s) || typeof s.name !== 'string' || typeof s.url !== 'string') continue;
-      const server = { name: s.name, title: s.title || s.name, client: new McpClient(s.url), views: new Map(), tools: [] };
-      server.ready = connect(server);
+      const known = PRODUCTS[s.name] || {};
+      const server = { name: s.name, title: s.title || known.title || s.name, about: s.about || known.about || '',
+                       viewTitles: { ...(known.viewTitles || {}), ...(isObj(s.viewTitles) ? s.viewTitles : {}) },
+                       url: s.url, client: new McpClient(s.url), views: new Map(), tools: [], state: 'checking', error: '' };
+      server.ready = connect(server).then(() => { server.state = 'up'; }, e => { server.state = 'down'; server.error = e.message; throw e; });
       server.ready.catch(() => {});
       servers.set(s.name, server);
+      server.ready.then(() => this.refresh(), () => this.refresh());
     }
-    this.states = [...servers.values()].map(s => ({ name: s.name, title: s.title, note: 'connecting…', views: [] }));
-    await Promise.allSettled([...servers.values()].map(s => s.ready));
-    await this.refresh();
+    this.refresh();
   },
 
-  async refresh() {
-    const out = [];
-    for (const s of servers.values()) {
-      let note = '';
-      try { await s.ready; if (!s.views.size) note = 'no views'; }
-      catch (e) { note = `not reachable: ${e.message}`; }
-      out.push({ name: s.name, title: s.title, note, views: [...s.views.values()].map(v => ({ key: v.key, server: v.server, uri: v.uri, title: v.title })) });
-    }
-    this.states = out;
-    this.status = `${out.length} server${out.length === 1 ? '' : 's'}, ${out.reduce((n, g) => n + g.views.length, 0)} views`;
+  refresh() {
+    this.states = [...servers.values()].map(s => {
+      const info = s.client.serverInfo;
+      const statusText = s.state === 'checking' ? 'Checking…' : s.state === 'up' ? 'Running' : 'Not running';
+      const views = [...s.views.values()].map(v => ({ key: v.key, server: v.server, uri: v.uri, title: v.title, product: s.title,
+                                                       openLabel: `Open ${v.title} (${s.title})`, tip: v.description ? `${v.title} (${s.title}): ${v.description}` : `${v.title} (${s.title})` }));
+      return { name: s.name, title: s.title, about: s.about, state: s.state, statusText,
+               statusClass: s.state, dotClass: s.state === 'up' ? 'ok' : s.state === 'down' ? 'down' : '',
+               hasProblem: s.state === 'down', problem: `It does not answer at ${s.url}. ${START_HINT}`,
+               views, noViews: s.state === 'up' && !views.length,
+               noViewsText: 'No views: it works through the agent\'s tools.',
+               detail: `${s.url} · ${s.state}${info ? ` · ${info.name} ${info.version || ''}` : ''}${s.error ? ` · ${s.error}` : ''}` };
+    });
+    this.serverRows = this.states.map(p => ({ name: p.name, detail: p.detail }));
+  },
+
+  syncOpen() {
+    this.openCount = dock.panels.length;
+    this.activeKey = dock.activePanel ? dock.activePanel.id : '';
+    if (this.openCount === 0) this.showHome = true;
   },
 
   openView(v) {
+    this.showHome = false;
     const existing = dock.getPanel(v.key);
-    if (existing) { existing.api.setActive(); return; }
-    const n = dock.panels.length;
-    dock.addPanel({ id: v.key, component: 'view', title: v.title, params: { server: v.server, uri: v.uri }, renderer: 'always',
-                    floating: { x: 40 + 30 * (n % 8), y: 30 + 30 * (n % 8), width: 560, height: 420 } });
+    if (existing) { existing.api.setActive(); this.syncOpen(); return; }
+    const grid = dock.groups.filter(g => g.api.location.type === 'grid').map(g => g.id);
+    const active = dock.activeGroup && dock.activeGroup.api.location.type === 'grid' ? dock.activeGroup.id : null;
+    const position = placeNewView(grid, active);
+    dock.addPanel({ id: v.key, component: 'view', tabComponent: 'viewTab', title: v.title, renderer: 'always',
+                    params: { server: v.server, uri: v.uri, product: v.product }, ...(position ? { position } : {}) });
+    this.syncOpen();
   },
 
-  resetLayout() { dock.clear(); store(LAYOUT_KEY, null); this.layoutText = ''; },
-  showLayout() { this.layoutText = JSON.stringify(dock.toJSON(), null, 2); },
+  goHome() { this.showHome = true; },
+  backToViews() { if (this.openCount) this.showHome = false; },
+  toggleDev() { this.devOpen = !this.devOpen; if (this.devOpen) { this.refreshLog(); this.showLayout(); } },
+
+  refreshLog() {
+    this.logRows = audit.slice(-200).reverse().map(a => {
+      const extra = ['tool', 'uri', 'url', 'reason', 'error', 'level', 'height', 'csp'].filter(k => a[k] !== undefined).map(k => `${k}=${a[k]}`).join(' ');
+      return { n: a.n, when: (a.at || '').slice(11, 19), text: `${a.server} ${a.dir} ${a.what}${extra ? ' ' + extra : ''}` };
+    });
+  },
+  resetLayout() { dock.clear(); store(LAYOUT_KEY, null); this.layoutText = ''; this.syncOpen(); },
+  showLayout() { this.layoutText = dock.panels.length ? JSON.stringify(dock.toJSON(), null, 2) : ''; },
   applyLayout() {
-    try { window.desktop.setLayout(JSON.parse(this.layoutText)); this.error = ''; }
+    try { window.desktop.setLayout(JSON.parse(this.layoutText)); this.error = ''; this.showHome = this.openCount === 0; }
     catch (e) { this.error = 'Layout not applied: ' + e.message; }
   },
 }));

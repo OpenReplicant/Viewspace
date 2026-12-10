@@ -114,15 +114,47 @@ export function cleanSandbox(value) {
   return (keep.length ? keep : ['allow-scripts', 'allow-forms']).join(' ');
 }
 
-export function hostContext({ theme = 'light', dims, toolInfo, locale, timeZone } = {}) {
+// The MCP Apps standard style variables (spec, "Theming"): a host may send any subset in hostContext.styles.variables.
+export const STYLE_VARIABLES = [
+  ...['primary', 'secondary', 'tertiary', 'inverse', 'ghost', 'info', 'danger', 'success', 'warning', 'disabled'].map(k => `--color-background-${k}`),
+  ...['primary', 'secondary', 'tertiary', 'inverse', 'info', 'danger', 'success', 'warning', 'disabled', 'ghost'].map(k => `--color-text-${k}`),
+  ...['primary', 'secondary', 'tertiary', 'inverse', 'ghost', 'info', 'danger', 'success', 'warning', 'disabled'].map(k => `--color-border-${k}`),
+  ...['primary', 'secondary', 'inverse', 'info', 'danger', 'success', 'warning'].map(k => `--color-ring-${k}`),
+  '--font-sans', '--font-mono',
+  ...['normal', 'medium', 'semibold', 'bold'].map(k => `--font-weight-${k}`),
+  ...['xs', 'sm', 'md', 'lg'].map(k => `--font-text-${k}-size`),
+  ...['xs', 'sm', 'md', 'lg', 'xl', '2xl', '3xl'].map(k => `--font-heading-${k}-size`),
+  ...['xs', 'sm', 'md', 'lg'].map(k => `--font-text-${k}-line-height`),
+  ...['xs', 'sm', 'md', 'lg', 'xl', '2xl', '3xl'].map(k => `--font-heading-${k}-line-height`),
+  ...['xs', 'sm', 'md', 'lg', 'xl', 'full'].map(k => `--border-radius-${k}`),
+  '--border-width-regular',
+  ...['hairline', 'sm', 'md', 'lg'].map(k => `--shadow-${k}`),
+];
+
+// Keep only standard names with plain values (no markup, no rule breaks), as read from the desktop's own stylesheet.
+export function styleVariables(read) {
+  const out = {};
+  for (const k of STYLE_VARIABLES) {
+    const v = String(read(k) || '').trim();
+    if (v && v.length <= 300 && !/[<>{};]/.test(v)) out[k] = v;
+  }
+  return out;
+}
+
+// dims: {width, height} (fixed: a docked panel's size; the view fills it) or {maxWidth, maxHeight} (flexible).
+export function hostContext({ theme = 'light', dims, styles, toolInfo, locale, timeZone } = {}) {
   const ctx = { theme, displayMode: 'inline', availableDisplayModes: ['inline'],
                 containerDimensions: dims || { maxHeight: 800, maxWidth: 1200 },
-                platform: 'web', userAgent: 'substrate-desktop/0.1.0' };
+                platform: 'web', userAgent: 'substrate-desktop/0.2.0' };
+  if (styles && isObj(styles.variables) && Object.keys(styles.variables).length) ctx.styles = { variables: { ...styles.variables } };
   if (toolInfo) ctx.toolInfo = toolInfo;
   if (locale) ctx.locale = locale;
   if (timeZone) ctx.timeZone = timeZone;
   return ctx;
 }
+
+
+
 
 export const hostCapabilities = () => ({ openLinks: {}, serverTools: {}, serverResources: {}, logging: {}, sandbox: {} });
 

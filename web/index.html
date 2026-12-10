@@ -1,6 +1,7 @@
 <!doctype html>
-<!-- Substrate's desktop: an MCP Apps host with windows. The launcher lists every connected server's ui:// views; a view
-     opens in a Dockview panel (floating or tabbed) as a sandboxed iframe on the sandbox origin (config.json).
+<!-- Substrate's desktop: an MCP Apps host. Home lists the products (Cascode, graphboard, Morphogen) with their status
+     and their ui:// views; a view opens docked in the workspace (Dockview), as a sandboxed iframe on the sandbox origin
+     (config.json). The Developer drawer holds the layout JSON and the bridge's log.
      No inline script or style: the page's CSP is `script-src 'self'; style-src 'self'` (README). Alpine's CSP build,
      Dockview and the launcher idea come from the Knowledge Kernel's desktop shell (Apache-2.0, modules/ui/web). -->
 <html lang="en">
@@ -13,34 +14,89 @@
 <script type="module" src="app.js"></script>
 </head>
 <body x-data="desk" x-cloak>
-<header>
-  <h1>Substrate</h1>
-  <span class="muted" x-text="status"></span>
+<header class="topbar">
+  <div class="brand"><span class="mark" aria-hidden="true"></span><span class="brand-name">Substrate</span></div>
+  <nav class="viewnav" id="viewnav" aria-label="Views">
+    <button type="button" class="navlink home-link" :class="homeLinkClass" :aria-current="homeCurrent" @click="goHome">Home</button>
+    <template x-for="v in views" :key="v.key">
+      <button type="button" class="navlink view-link" :class="v.navClass" :title="v.tip" @click="openView(v)"><span x-text="v.title"></span><span class="badge" x-text="v.product"></span></button>
+    </template>
+  </nav>
   <span class="spacer"></span>
-  <button type="button" @click="resetLayout">Reset layout</button>
+  <span class="health" :title="healthTip"><span class="dot" :class="healthClass"></span><span class="health-text" x-text="healthText"></span></span>
+  <button type="button" class="btn quiet" id="dev-toggle" aria-controls="dev" :aria-expanded="devExpanded" @click="toggleDev">Developer</button>
 </header>
 <p class="alert" role="alert" x-show="hasError" x-text="error"></p>
-<div class="desk">
-  <nav aria-label="Launcher">
-    <template x-for="g in groups" :key="g.name">
-      <div class="group">
-        <h2 x-text="g.title"></h2>
-        <p class="muted note" x-show="g.note" x-text="g.note"></p>
-        <template x-for="v in g.views" :key="v.key">
-          <button type="button" class="entry" @click="openView(v)" x-text="v.title"></button>
-        </template>
+<div class="body">
+  <main class="work">
+    <div id="dock" class="dock"></div>
+    <section id="home" class="home" x-show="showHome" aria-labelledby="home-title">
+      <div class="home-inner">
+        <h1 id="home-title">Substrate</h1>
+        <p class="lede">Your agent's workspace: what it has learned to decide, what it remembers, and how changes to it are judged.</p>
+        <p class="facts" x-show="hasRoot"><span>Agent folder <code x-text="agentRoot"></code></span></p>
+        <div class="back" x-show="hasOpen">
+          <span class="muted" x-text="openText"></span>
+          <button type="button" class="btn" @click="backToViews">Back to the open views</button>
+        </div>
+        <div class="cards">
+          <template x-for="p in products" :key="p.name">
+            <article class="card" :data-server="p.name">
+              <div class="card-head">
+                <h2 x-text="p.title"></h2>
+                <span class="status" :class="p.statusClass"><span class="dot" :class="p.dotClass"></span><span class="status-text" x-text="p.statusText"></span></span>
+              </div>
+              <p class="about" x-text="p.about"></p>
+              <p class="problem" x-show="p.hasProblem" x-text="p.problem"></p>
+              <div class="card-views">
+                <template x-for="v in p.views" :key="v.key">
+                  <button type="button" class="btn primary open-view" :aria-label="v.openLabel" @click="openView(v)" x-text="v.title"></button>
+                </template>
+                <p class="none" x-show="p.noViews" x-text="p.noViewsText"></p>
+              </div>
+            </article>
+          </template>
+        </div>
       </div>
-    </template>
-    <details class="layout">
-      <summary>Layout (JSON)</summary>
-      <textarea aria-label="Layout JSON" spellcheck="false" x-model="layoutText"></textarea>
-      <div class="row">
-        <button type="button" @click="showLayout">Show current</button>
-        <button type="button" @click="applyLayout">Apply</button>
-      </div>
-    </details>
-  </nav>
-  <main id="dock" class="dockview-theme-light"></main>
+    </section>
+  </main>
+  <aside class="dev" id="dev" x-show="devOpen" aria-label="Developer">
+    <div class="dev-head">
+      <h2>Developer</h2>
+      <span class="spacer"></span>
+      <button type="button" class="btn quiet" @click="toggleDev">Close</button>
+    </div>
+    <div class="dev-body">
+      <section>
+        <h3>Layout</h3>
+        <p>The workspace as Dockview JSON. An agent may propose one; Apply uses it here.</p>
+        <textarea aria-label="Layout JSON" spellcheck="false" x-model="layoutText"></textarea>
+        <div class="row">
+          <button type="button" class="btn" @click="showLayout">Show current</button>
+          <button type="button" class="btn" @click="applyLayout">Apply</button>
+          <button type="button" class="btn danger" @click="resetLayout">Close all views</button>
+        </div>
+      </section>
+      <section>
+        <h3>Servers</h3>
+        <dl class="kv">
+          <template x-for="s in serverRows" :key="s.name">
+            <div class="kv-row"><dt x-text="s.name"></dt><dd x-text="s.detail"></dd></div>
+          </template>
+        </dl>
+      </section>
+      <section>
+        <h3>Bridge log</h3>
+        <p>Every message a view sent, and the CSP each view runs under (newest first).</p>
+        <div class="row"><button type="button" class="btn" @click="refreshLog">Refresh</button></div>
+        <ul class="log">
+          <template x-for="a in logRows" :key="a.n">
+            <li><span class="when" x-text="a.when"></span><span x-text="a.text"></span></li>
+          </template>
+        </ul>
+      </section>
+    </div>
+  </aside>
 </div>
 </body>
 </html>

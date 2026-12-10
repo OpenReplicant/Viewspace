@@ -1,7 +1,7 @@
 // ViewHost: one MCP Apps view in a sandbox-proxy iframe, and the JSON-RPC bridge between it and its own MCP server.
 // The decisions are bridge-core.js's (pure, tested in node); this file does the DOM and the calls.
 //
-// Left out on purpose: tool-input-partial, host-context-changed beyond size, fullscreen and pip, ui/message and
+// Left out on purpose: tool-input-partial, host-context-changed beyond size and theme, fullscreen and pip, ui/message and
 // ui/update-model-context (the desktop has no conversation yet), resource list/subscribe relays, a view's own
 // resources/read of anything but its server, prompts. A view never reaches another server.
 import { classify, judgeViewMessage, fromView, buildCsp, cleanCsp, hostContext, hostCapabilities,
@@ -12,9 +12,10 @@ const TEARDOWN_WAIT_MS = 1500;
 export class ViewHost {
   // opts: {container, sandboxOrigin, client (McpClient of the view's server), serverName, resource:{uri, html, meta},
   //        tools: () => Tool[] (the server's tools), tool? (the linked Tool), toolArgs? , toolResult? (a promise or value),
-  //        theme, onOpenLink(url), onAudit(entry), grantedPermissions? []}
+  //        theme, styles: () => {variables} (the desktop's theme, as MCP Apps style variables), onOpenLink(url),
+  //        onAudit(entry), grantedPermissions? []}
   constructor(opts) {
-    Object.assign(this, { grantedPermissions: [], theme: 'light', onAudit: () => {}, onOpenLink: url => window.open(url, '_blank', 'noopener,noreferrer') }, opts);
+    Object.assign(this, { grantedPermissions: [], theme: 'light', styles: () => ({}), onAudit: () => {}, onOpenLink: url => window.open(url, '_blank', 'noopener,noreferrer') }, opts);
     this.initialized = false;
     this.proxyReady = false;
     this.disposed = false;
@@ -98,7 +99,7 @@ export class ViewHost {
         this.postToProxy({ jsonrpc: '2.0', id, result: {
           protocolVersion: UI_PROTOCOL_VERSION,
           hostCapabilities: hostCapabilities(),
-          hostInfo: { name: 'substrate-desktop', version: '0.1.0' },
+          hostInfo: { name: 'substrate-desktop', version: '0.2.0' },
           hostContext: this.context() } });
         return;
       case 'initialized':
@@ -127,9 +128,14 @@ export class ViewHost {
     }
   }
 
-  context() {
+  // A docked panel has a fixed size: the view fills it (containerDimensions {width, height}).
+  dims() {
     const r = this.container.getBoundingClientRect();
-    return hostContext({ theme: this.theme, dims: { maxHeight: Math.max(60, Math.floor(r.height)), maxWidth: Math.max(60, Math.floor(r.width)) },
+    return { width: Math.max(60, Math.floor(r.width)), height: Math.max(60, Math.floor(r.height)) };
+  }
+
+  context() {
+    return hostContext({ theme: this.theme, dims: this.dims(), styles: this.styles(),
                          toolInfo: this.tool ? { tool: this.tool } : undefined,
                          locale: navigator.language, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone });
   }
@@ -142,16 +148,24 @@ export class ViewHost {
     catch (err) { this.notify('ui/notifications/tool-cancelled', { reason: String(err.message || err) }); }
   }
 
-  // Flexible container: follow the view's height, but never beyond the window it sits in.
+  // The panel's size is fixed (containerDimensions {width, height}): the frame always fills it, so size-changed only
+  // tells the host what the view would like; nothing is resized (the spec resizes only flexible containers).
   resize(height) {
-    const max = Math.max(60, Math.floor(this.container.getBoundingClientRect().height));
-    this.iframe.style.height = Math.min(max, Math.max(40, Math.ceil(height))) + 'px';
+    this.audit('view->host', 'ui/notifications/size-changed', { height });
   }
 
-  // Tell the view its room changed (the window was resized).
+  // Tell the view its room changed (the panel was resized).
   contextChanged() {
     if (!this.initialized) return;
-    this.notify('ui/notifications/host-context-changed', { containerDimensions: this.context().containerDimensions });
+    this.notify('ui/notifications/host-context-changed', { containerDimensions: this.dims() });
+  }
+
+  // Tell the view the desktop's theme changed (light or dark), with the new style variables.
+  themeChanged(theme) {
+    this.theme = theme;
+    if (!this.initialized) return;
+    const ctx = this.context();
+    this.notify('ui/notifications/host-context-changed', ctx.styles ? { theme, styles: ctx.styles } : { theme });
   }
 
   request(method, params) {

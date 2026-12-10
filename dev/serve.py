@@ -7,6 +7,7 @@
   http://127.0.0.1:8080/mcp/<name>/...   proxied to http://127.0.0.1:<port>/... (streams Server-Sent Events)
   http://127.0.0.1:8081/                 the sandbox origin: only sandbox.html, sandbox.js, sandbox.css, js/bridge-core.js
   /config.json                           the file's, with sandboxOrigin filled in as the sandbox port when it is empty
+                                         (and agentRoot from --root)
   /servers.json                          the file's, or, when --server is given, one entry per --server
 
 Two ports are two origins, which is what the MCP Apps sandbox proxy needs. Caddy does this in D4 (one site, one
@@ -72,9 +73,11 @@ def make_handler(role: str, ctx: dict):
                 cfg = json.loads(body)
                 if not cfg.get("sandboxOrigin"):
                     cfg["sandboxOrigin"] = self.sandbox_origin()
+                if ctx.get("root"):
+                    cfg["agentRoot"] = ctx["root"]
                 body = json.dumps(cfg).encode()
             if role == "desktop" and path == "/servers.json" and ctx["servers"]:
-                body = json.dumps([{"name": n, "title": n, "url": f"/mcp/{n}/mcp"} for n in ctx["servers"]]).encode()
+                body = json.dumps([{"name": n, "url": f"/mcp/{n}/mcp"} for n in ctx["servers"]]).encode()
             extra = {"Content-Security-Policy": csp(self.sandbox_origin())} if role == "desktop" and f.suffix == ".html" else {}
             self.send_bytes(200, body, TYPES.get(f.suffix, "application/octet-stream"), extra)
 
@@ -136,12 +139,13 @@ def main() -> None:
     ap.add_argument("--port", type=int, default=8080)
     ap.add_argument("--sandbox-port", type=int, default=8081)
     ap.add_argument("--server", action="append", default=[], metavar="NAME=PORT", help="an MCP server on 127.0.0.1:PORT, reached at /mcp/NAME/")
+    ap.add_argument("--root", default="", help="the agent's folder, shown on the desktop's Home (config.json agentRoot)")
     a = ap.parse_args()
     servers = {}
     for s in a.server:
         n, _, p = s.partition("=")
         servers[n] = int(p)
-    ctx = {"sandbox_port": a.sandbox_port, "servers": servers}
+    ctx = {"sandbox_port": a.sandbox_port, "servers": servers, "root": a.root}
     desktop = ThreadingHTTPServer(("127.0.0.1", a.port), make_handler("desktop", ctx))
     sandbox = ThreadingHTTPServer(("127.0.0.1", a.sandbox_port), make_handler("sandbox", ctx))
     for s in (desktop, sandbox):
