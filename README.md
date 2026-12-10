@@ -23,7 +23,7 @@ a second port, which is a second origin. Real servers: `--server cascode=8102 ..
 ## Layout of `web/`
 
 - `index.html`, `app.js`, `style.css`: the page. No inline script or style; its CSP is `script-src 'self'; style-src 'self'`
-  (`serve.py` sends it; Caddy will in D4), with `frame-src` naming the sandbox origin.
+  (`serve.py` sends it; so does Caddy), with `frame-src` naming the sandbox origin.
 - `servers.json`: `[{name, title?, url}]`, each `url` a Streamable HTTP MCP endpoint on this origin (`/mcp/<name>/mcp`).
 - `config.json`: `sandboxOrigin`, an origin that is not the page's. **Required for views to show**: the spec says a web host
   must run views behind a sandbox proxy on another origin. `serve.py` fills it in when empty; Caddy must serve `sandbox.html`,
@@ -71,4 +71,16 @@ The view is an HTML page speaking JSON-RPC to `window.parent` (`ui/initialize`, 
 `scripts/test.sh` runs `scripts/tests/test_desktop.py` (vendored hashes and licences, config files, no inline script or
 style, the fixture server in process via Starlette's test client, needing a Python with `mcp`; skipped with a message
 otherwise) and `scripts/tests/desktop_bridge.test.mjs` (node: the bridge's decisions, CSP building, the MCP client).
-The browser end-to-end check (Playwright) is D6.
+
+## With Caddy, and the browser check
+
+`scripts/desktop.sh [ROOT]` starts the products' MCP servers (`--http` on 127.0.0.1:8801-8803) the way `start.sh` configures them
+for the agent, then Caddy (`deploy/caddy/Caddyfile`, compose profile `desktop`, on the host network), and prints the URL;
+Ctrl-C stops all of it. `DESKTOP_DEV=1` runs the products from the sibling folders (needed while the pins in `repos.yaml` predate
+their `--http` commits); `DESKTOP_FIXTURE=1` adds the fixture server. Generated `config.json` and `servers.json` come from
+`.state/desktop/`, so the committed ones only serve `serve.py`.
+
+`scripts/tests/desktop_e2e.sh` (not in `test.sh`: it needs containers) starts `desktop.sh` over a scratch root, runs
+`desktop_e2e.py` in a Playwright image on the host network (`E2E_IMAGE`, default `localhost/substrate-trial-browser:1.64.1`;
+nothing is pulled), and prints a line per check: the CSPs, the launcher's views, each view's `ui/initialize`, and a tool call
+from the fixture view through the bridge. Exit 0 when all pass.
