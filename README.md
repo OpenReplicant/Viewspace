@@ -22,7 +22,7 @@ a second port, which is a second origin. Real servers: `--server cascode=8102 ..
 
 ## Layout of `web/`
 
-- `index.html`, `app.js`, `style.css`: the page. No inline script or style; its CSP is `script-src 'self'; style-src 'self'`
+- `index.html`, `app.js`, `style.css`, `favicon.svg`: the page. No inline script or style; its CSP is `script-src 'self'; style-src 'self'`
   (`serve.py` sends it; so does Caddy), with `frame-src` naming the sandbox origin.
 - `servers.json`: `[{name, title?, about?, viewTitles?, url}]` (title, one line and view names default to the ones in
   `app.js` for Cascode, graphboard and Morphogen), each `url` a Streamable HTTP MCP endpoint on this origin (`/mcp/<name>/mcp`).

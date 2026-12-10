@@ -31,6 +31,9 @@ const hosts = new Set();     // the open views' ViewHosts (for theme changes)
 let dock = null;
 let sandboxOrigin = null;
 let restoring = false;
+// Resolved once servers.json has been read: a view restored from the saved layout waits for it, so it finds its server.
+let listed;
+const serversListed = new Promise(r => { listed = r; });
 const audit = [];
 let auditCount = 0;
 
@@ -105,6 +108,8 @@ function viewPanel() {
   let host = null, observer = null, gone = false;
   async function load(params) {
     message(element, 'Opening…');
+    await serversListed;
+    if (gone) return;
     const server = servers.get(params.server);
     if (!server) return message(element, `This view belongs to "${params.server}", which this desktop does not connect to (servers.json).`, true);
     if (!sandboxOrigin) return message(element, 'Views cannot be shown: config.json has no sandbox origin. See desktop/README.md.', true);
@@ -149,7 +154,7 @@ function viewTab() {
   const action = document.createElement('div');
   action.className = 'dv-default-tab-action';
   action.setAttribute('role', 'button');
-  action.setAttribute('tabindex', '-1');
+  action.setAttribute('tabindex', '0');   // reachable from the keyboard: Tab from the view's tab, then Enter or Space
   const NS = 'http://www.w3.org/2000/svg';
   const svg = document.createElementNS(NS, 'svg');
   svg.setAttribute('width', '11'); svg.setAttribute('height', '11'); svg.setAttribute('viewBox', '0 0 11 11'); svg.setAttribute('aria-hidden', 'true');
@@ -167,6 +172,7 @@ function viewTab() {
       subs.push(p.api.onDidTitleChange(e => render(e.title)));
       action.addEventListener('pointerdown', e => e.preventDefault());
       action.addEventListener('click', e => { e.preventDefault(); p.api.close(); });
+      action.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); p.api.close(); } });
     },
     dispose() { subs.forEach(s => s.dispose()); },
   };
@@ -196,8 +202,10 @@ function applyLayout(json) {
   return problems;
 }
 
-function mountDock() {
-  dock = createDockview(document.getElementById('dock'), {
+// onRestored: called once the saved layout (if any) has been put back, so the page can show the views it holds.
+function mountDock(onRestored) {
+  const el = document.getElementById('dock');
+  dock = createDockview(el, {
     theme: theme() === 'dark' ? themeDark : themeLight,
     defaultRenderer: 'always',   // keep each panel's iframe in place when panels are moved (re-parenting reloads a frame)
     createComponent: () => viewPanel(),
@@ -207,10 +215,18 @@ function mountDock() {
   const save = debounce(() => { if (!restoring) store(LAYOUT_KEY, dock.panels.length ? dock.toJSON() : null); }, 300);
   dock.onDidLayoutChange(save);
   const saved = stored(LAYOUT_KEY);
-  if (saved) {
+  if (!saved) return;
+  // Restore only once the workspace has its size: before that (the page is still x-cloak'ed) Dockview lays every group
+  // out at its 100x100 default, and the size check would refuse every saved layout.
+  const restore = () => {
+    dock.layout(el.clientWidth, el.clientHeight, true);
     const problems = applyLayout(saved);
     if (problems.length) { console.warn('saved layout not restored:', problems); store(LAYOUT_KEY, null); }
-  }
+    onRestored();
+  };
+  if (el.clientWidth && el.clientHeight) { restore(); return; }
+  const ro = new ResizeObserver(() => { if (el.clientWidth && el.clientHeight) { ro.disconnect(); restore(); } });
+  ro.observe(el);
 }
 
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
@@ -245,7 +261,7 @@ Alpine.data('desk', () => ({
   get healthTip() { return this.states.map(p => `${p.title}: ${p.statusText}`).join('\n'); },
 
   async init() {
-    mountDock();
+    mountDock(() => { this.syncOpen(); this.showHome = this.openCount === 0; });
     window.desktop = {
       get layout() { return dock.toJSON(); },
       setLayout: json => { const p = applyLayout(json); if (p.length) throw new Error(p.join('; ')); store(LAYOUT_KEY, dock.toJSON()); this.syncOpen(); },
@@ -279,6 +295,7 @@ Alpine.data('desk', () => ({
       servers.set(s.name, server);
       server.ready.then(() => this.refresh(), () => this.refresh());
     }
+    listed();
     this.refresh();
   },
 
