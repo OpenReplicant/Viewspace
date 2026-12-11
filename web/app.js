@@ -13,10 +13,12 @@ import { McpClient, APP_MIME } from './js/mcp-client.js';
 import { ViewHost } from './js/bridge.js';
 import { viewUri, uiMeta, cleanOrigin, isObj, styleVariables } from './js/bridge-core.js';
 import { LAYOUT_KEY, MIN_SIZE, layoutProblems, placeNewView } from './js/layout.js';
+import { ENV_TOOL, offersEnvironments, environmentsFrom, statusText as envStatus } from './js/environments.js';
 
 // What each product is, in a line, and what its views show. servers.json may override any of it per server
 // (`title`, `about`, `viewTitles`), so another composition can describe its own servers.
 const PRODUCTS = {
+  agent: { title: 'Agent', about: 'The agent you talk to, and each sub-agent it starts. Each is an environment with a chat view: you watch its events and write to it through the same gates as everything else.' },
   cascode: { title: 'Cascode', about: 'Fast decisions that learn: System 1 skills, and when they escalate to System 2 or to you.',
              viewTitles: { 'ui://cascode/skills': 'Skills' } },
   graphboard: { title: 'graphboard', about: 'Memory and knowledge as a graph: what the agent remembers, with its sources.',
@@ -26,7 +28,8 @@ const PRODUCTS = {
 };
 const START_HINT = 'Start it with scripts/desktop.sh, which starts all three products and this page.';
 
-const servers = new Map();   // name -> {name, title, about, viewTitles, client, ready, views, tools, state, error}
+const servers = new Map();   // name -> {name, title, about, viewTitles, client, ready, views, tools, state, error, environments?}
+const ENV_POLL_MS = 4000;    // how often an environment server is asked again (sub-agents come and go)
 const hosts = new Set();     // the open views' ViewHosts (for theme changes)
 let dock = null;
 let sandboxOrigin = null;
@@ -83,6 +86,14 @@ async function connect(server) {
   ]);
   server.tools = tools;
   server.views = collectViews(server, resources, tools);
+  if (offersEnvironments(tools)) await loadEnvironments(server);
+}
+
+// An environment server's environments (the main agent and its sub-agents, say): each opens its own view with
+// {environment: id} as the view's tool input.
+async function loadEnvironments(server) {
+  server.environments = environmentsFrom(await server.client.callTool(ENV_TOOL, {}))
+    .filter(e => server.views.has(e.view));
 }
 
 // The tool whose result the view is shown with when it is opened: one the model may use, read-only, with no required
@@ -101,7 +112,7 @@ function message(el, text, bad = false) {
   el.replaceChildren(Object.assign(document.createElement('p'), { className: bad ? 'msg bad' : 'msg', textContent: text }));
 }
 
-// One Dockview panel's content. params: {server, uri, product}.
+// One Dockview panel's content. params: {server, uri, product, args?} (args: an environment's view input).
 function viewPanel() {
   const element = document.createElement('div');
   element.className = 'view-panel';
@@ -126,8 +137,8 @@ function viewPanel() {
     host = new ViewHost({
       container: element, sandboxOrigin, client: server.client, serverName: server.name,
       resource: { uri: view.uri, html: decode(res), meta: res._meta || view.meta, title: view.title },
-      tools: () => server.tools, tool: tool || undefined, toolArgs: {},
-      toolResult: tool ? server.client.callTool(tool.name, {}) : undefined,
+      tools: () => server.tools, tool: tool || undefined, toolArgs: { ...(params.args || {}) },
+      toolResult: tool ? server.client.callTool(tool.name, { ...(params.args || {}) }) : undefined,
       theme: theme(), styles: hostStyles, onAudit,
     }).start();
     hosts.add(host);
@@ -246,6 +257,10 @@ Alpine.data('desk', () => ({
   get views() {
     return this.states.flatMap(p => p.views).map(v => ({ ...v, navClass: !this.showHome && v.key === this.activeKey ? 'current' : '' }));
   },
+  // The launcher: the agent's environments first (the main agent, then each sub-agent under it), then each product's.
+  get envs() {
+    return this.states.flatMap(p => p.envs).map(e => ({ ...e, navClass: `env-link depth-${Math.min(e.depth, 2)}${!this.showHome && e.key === this.activeKey ? ' current' : ''}` }));
+  },
   get healthClass() {
     const s = this.states.filter(p => p.state !== 'checking');
     if (!s.length) return '';
@@ -297,18 +312,38 @@ Alpine.data('desk', () => ({
     }
     listed();
     this.refresh();
+    // environment servers are asked again now and then, while the page is shown
+    setInterval(() => {
+      if (document.hidden) return;
+      for (const s of servers.values()) {
+        if (s.state === 'up' && s.environments) loadEnvironments(s).then(() => this.refresh(), () => {});
+      }
+    }, ENV_POLL_MS);
   },
 
   refresh() {
     this.states = [...servers.values()].map(s => {
       const info = s.client.serverInfo;
       const statusText = s.state === 'checking' ? 'Checking…' : s.state === 'up' ? 'Running' : 'Not running';
-      const views = [...s.views.values()].map(v => ({ key: v.key, server: v.server, uri: v.uri, title: v.title, product: s.title,
+      // an environment server's views are opened through its environments, not listed on their own
+      const views = s.environments ? [] : [...s.views.values()].map(v => ({ key: v.key, server: v.server, uri: v.uri, title: v.title, product: s.title,
                                                        openLabel: `Open ${v.title} (${s.title})`, tip: v.description ? `${v.title} (${s.title}): ${v.description}` : `${v.title} (${s.title})` }));
+      const envs = (s.environments || []).map(e => {
+        const kind = e.kind === 'subagent' ? 'Sub-agent' : e.kind === 'agent' ? 'Agent' : s.title;
+        const state = envStatus(e);
+        return { key: `${s.name}|${e.view}|${e.id}`, server: s.name, uri: e.view, id: e.id, title: e.title, product: kind, depth: e.depth,
+                 args: { environment: e.id }, state, stub: e.stub, about: e.about,
+                 rowClass: `env-row depth-${Math.min(e.depth, 2)}`, stateClass: `env-state ${e.status || ''}`,
+                 action: e.can.message ? 'Chat' : 'Watch', primary: e.kind === 'agent',
+                 openLabel: `${e.can.message ? 'Chat with' : 'Watch'} ${e.title}`,
+                 tip: `${e.title} (${kind}${state ? ', ' + state.toLowerCase() : ''})${e.about ? ': ' + e.about : ''}` };
+      });
       return { name: s.name, title: s.title, about: s.about, state: s.state, statusText,
                statusClass: s.state, dotClass: s.state === 'up' ? 'ok' : s.state === 'down' ? 'down' : '',
                hasProblem: s.state === 'down', problem: `It does not answer at ${s.url}. ${START_HINT}`,
-               views, noViews: s.state === 'up' && !views.length,
+               views, envs, hasEnvs: envs.length > 0, cardClass: envs.length ? 'card env-card' : 'card',
+               showViews: views.length > 0 || !envs.length,
+               noViews: s.state === 'up' && !views.length && !envs.length,
                noViewsText: 'No views: it works through the agent\'s tools.',
                detail: `${s.url} · ${s.state}${info ? ` · ${info.name} ${info.version || ''}` : ''}${s.error ? ` · ${s.error}` : ''}` };
     });
@@ -329,7 +364,8 @@ Alpine.data('desk', () => ({
     const active = dock.activeGroup && dock.activeGroup.api.location.type === 'grid' ? dock.activeGroup.id : null;
     const position = placeNewView(grid, active);
     dock.addPanel({ id: v.key, component: 'view', tabComponent: 'viewTab', title: v.title, renderer: 'always',
-                    params: { server: v.server, uri: v.uri, product: v.product }, ...(position ? { position } : {}) });
+                    // args copied out of Alpine's reactive proxy: they are posted to the view, and a proxy cannot be cloned
+                    params: { server: v.server, uri: v.uri, product: v.product, ...(v.args ? { args: { ...v.args } } : {}) }, ...(position ? { position } : {}) });
     this.syncOpen();
   },
 

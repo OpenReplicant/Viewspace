@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Chat</title>
+<style>
+/* An environment's chat view: it renders the environment's event stream and sends a person's messages through the
+   server's gate. It holds nothing of its own. Colours and type come from the host (hostContext.styles.variables,
+   the MCP Apps standard names); these are the fallbacks for a host that sends none. */
+:root{color-scheme:light;
+--color-background-primary:#fff;--color-background-secondary:#f5f6f7;--color-background-tertiary:#eceef1;
+--color-text-primary:#1f2328;--color-text-secondary:#4a525c;--color-text-tertiary:#636c76;
+--color-text-danger:#b42318;--color-text-success:#1a7333;--color-text-warning:#845400;--color-text-info:#0c6b66;
+--color-background-danger:#fdecea;--color-background-info:#e3f1ef;
+--color-border-primary:#c9cfd6;--color-border-secondary:#dde1e6;--color-ring-primary:#0c6b66;
+--font-sans:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;--font-mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+--font-text-xs-size:12px;--font-text-sm-size:13px;--font-text-md-size:14px;--font-heading-md-size:18px;
+--font-weight-medium:500;--font-weight-semibold:600;--border-radius-sm:4px;--border-radius-md:6px;--border-radius-lg:10px}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;
+--color-background-primary:#181b1f;--color-background-secondary:#111316;--color-background-tertiary:#23272d;
+--color-text-primary:#e6e8eb;--color-text-secondary:#bcc3cc;--color-text-tertiary:#969fa9;
+--color-text-danger:#ff8a80;--color-text-success:#6bd389;--color-text-warning:#e6b84a;--color-text-info:#5cc8bd;
+--color-background-danger:#3a1714;--color-background-info:#0f2e2c;
+--color-border-primary:#3d444c;--color-border-secondary:#2c3238;--color-ring-primary:#5cc8bd}}
+:root[data-theme=dark]{color-scheme:dark;
+--color-background-primary:#181b1f;--color-background-secondary:#111316;--color-background-tertiary:#23272d;
+--color-text-primary:#e6e8eb;--color-text-secondary:#bcc3cc;--color-text-tertiary:#969fa9;
+--color-text-danger:#ff8a80;--color-text-success:#6bd389;--color-text-warning:#e6b84a;--color-text-info:#5cc8bd;
+--color-background-danger:#3a1714;--color-background-info:#0f2e2c;
+--color-border-primary:#3d444c;--color-border-secondary:#2c3238;--color-ring-primary:#5cc8bd}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{height:100%;margin:0}
+body{font-family:var(--font-sans);font-size:var(--font-text-md-size);line-height:1.45;color:var(--color-text-primary);background:var(--color-background-primary);display:flex;flex-direction:column}
+header{padding:12px 20px;border-bottom:1px solid var(--color-border-secondary);display:flex;align-items:baseline;gap:12px;flex-wrap:wrap}
+h1{font-size:var(--font-heading-md-size);margin:0;font-weight:var(--font-weight-semibold)}
+.muted{color:var(--color-text-secondary)}.small{font-size:var(--font-text-sm-size)}
+.status{font-size:var(--font-text-xs-size);padding:1px 8px;border-radius:999px;background:var(--color-background-tertiary);color:var(--color-text-secondary)}
+.status.working{color:var(--color-text-info);background:var(--color-background-info)}
+.stub{font-size:var(--font-text-xs-size);padding:1px 8px;border-radius:999px;color:var(--color-text-warning);border:1px solid currentColor}
+main{flex:1;overflow:auto;padding:16px 20px}
+.ev{max-width:78ch;margin:0 0 10px}
+.msg{padding:8px 12px;border-radius:var(--border-radius-lg);white-space:pre-wrap;word-wrap:break-word}
+.msg.agent,.msg.subagent{background:var(--color-background-secondary)}
+.msg.person{background:var(--color-background-info);margin-left:auto;max-width:70ch}
+.ev.person{display:flex;flex-direction:column;align-items:flex-end;max-width:none}
+.who{font-size:var(--font-text-xs-size);color:var(--color-text-tertiary);margin:0 4px 2px}
+.line{font-size:var(--font-text-sm-size);color:var(--color-text-secondary)}
+.line code{font-family:var(--font-mono);font-size:.92em;background:var(--color-background-tertiary);padding:1px 5px;border-radius:var(--border-radius-sm)}
+details{font-size:var(--font-text-sm-size);color:var(--color-text-secondary)}
+details pre{font-family:var(--font-mono);font-size:var(--font-text-xs-size);white-space:pre-wrap;background:var(--color-background-tertiary);padding:8px;border-radius:var(--border-radius-md);max-height:240px;overflow:auto}
+.bad{color:var(--color-text-danger)}.warn{color:var(--color-text-warning)}
+.empty{padding:16px 20px;border-radius:var(--border-radius-lg);background:var(--color-background-secondary);max-width:70ch}
+.compose{display:flex;gap:8px;padding:12px 20px;border-top:1px solid var(--color-border-secondary)}
+textarea{flex:1;font:inherit;color:inherit;background:var(--color-background-primary);border:1px solid var(--color-border-primary);border-radius:var(--border-radius-md);padding:8px 10px;min-height:40px;max-height:160px;resize:vertical}
+button{font:inherit;color:inherit;cursor:pointer;min-height:36px;padding:0 14px;border:1px solid var(--color-border-primary);border-radius:var(--border-radius-md);background:var(--color-background-primary);font-weight:var(--font-weight-medium)}
+button.primary{background:var(--color-text-info);border-color:var(--color-text-info);color:var(--color-background-primary)}
+button:disabled{opacity:.5;cursor:default}
+.note{padding:10px 20px;border-top:1px solid var(--color-border-secondary);font-size:var(--font-text-sm-size);color:var(--color-text-secondary)}
+:focus-visible{outline:2px solid var(--color-ring-primary);outline-offset:2px}
+</style></head>
+<body>
+<header><h1 id="title">Chat</h1><span id="status" class="status">connecting</span><span id="stub" class="stub" hidden>stub: no agent runs</span><span id="about" class="muted small"></span></header>
+<main id="log" aria-live="polite"></main>
+<div id="form" class="compose" hidden><textarea id="text" aria-label="Message" placeholder="Write to the agent. Enter sends; Shift+Enter starts a new line."></textarea>
+<button id="send" class="primary" type="button">Send</button><button id="stop" type="button" hidden>Stop</button></div>
+<p id="note" class="note" hidden></p>
+<script>
+(function(){
+"use strict";
+// An MCP Apps view (SEP-1865): JSON-RPC over postMessage to the host; no network, no external assets. It reads the
+// environment's stream with `events` and acts with `send` and `stop`, both relayed by the host to this view's server.
+var lastSaid="",nextId=1,pending={},env="agent",after=0,busy=false,info=null,timer=null,started=false;
+var $=function(id){return document.getElementById(id);};
+function post(m){window.parent.postMessage(m,"*");}
+function request(method,params){return new Promise(function(res,rej){var id=nextId++;pending[id]=[res,rej];post({jsonrpc:"2.0",id:id,method:method,params:params||{}});});}
+function applyContext(ctx){
+  if(!ctx)return;var root=document.documentElement;
+  if(ctx.theme==="dark"||ctx.theme==="light")root.setAttribute("data-theme",ctx.theme);
+  var v=ctx.styles&&ctx.styles.variables;
+  if(v&&typeof v==="object")Object.keys(v).forEach(function(k){
+    if(/^--[a-z0-9-]+$/.test(k)&&typeof v[k]==="string"&&!/[<>{};]/.test(v[k]))root.style.setProperty(k,v[k]);});
+}
+function parse(r){if(!r)return null;var t=(r.content||[]).map(function(c){return c.text||"";}).join("");
+  if(r.isError)throw new Error(t||"tool error");try{return JSON.parse(t);}catch(e){return null;}}
+function call(name,args){return request("tools/call",{name:name,arguments:args||{}}).then(parse);}
+function el(tag,cls,kids){var e=document.createElement(tag);if(cls)e.className=cls;
+  [].concat(kids===undefined?[]:kids).forEach(function(c){if(c!==null&&c!==undefined)e.appendChild(typeof c==="string"?document.createTextNode(c):c);});return e;}
+window.addEventListener("message",function(ev){
+  if(ev.source!==window.parent)return;
+  var m=ev.data;if(!m||m.jsonrpc!=="2.0")return;
+  if(m.id!==undefined&&!m.method&&pending[m.id]){var p=pending[m.id];delete pending[m.id];if(m.error)p[1](new Error(m.error.message));else p[0](m.result);return;}
+  if(m.method==="ui/notifications/host-context-changed")applyContext(m.params);
+  else if(m.method==="ui/notifications/tool-input"){var a=m.params&&m.params.arguments;if(a&&typeof a.environment==="string")env=a.environment;start();}
+  else if(m.method==="ui/notifications/tool-result"){try{var v=parse(m.params);if(v&&v.id)show(v);}catch(e){}start();}
+  else if(m.method==="ui/resource-teardown"&&m.id!==undefined){clearTimeout(timer);post({jsonrpc:"2.0",id:m.id,result:{}});}
+  else if(m.method==="ping"&&m.id!==undefined){post({jsonrpc:"2.0",id:m.id,result:{}});}
+  else if(m.method&&m.id!==undefined){post({jsonrpc:"2.0",id:m.id,error:{code:-32601,message:"not supported"}});}
+});
+var STATUS={idle:"Ready",working:"Working",done:"Finished",stopped:"Stopped"};
+var WHO={person:"You",agent:"Agent",subagent:"Sub-agent",environment:"Environment"};
+function show(e){
+  info=e;$("title").textContent=e.title||"Chat";$("about").textContent=e.about||"";
+  $("stub").hidden=!e.stub;
+  var st=busy&&e.kind==="agent"?"working":e.status||"";$("status").textContent=STATUS[st]||st;$("status").className="status "+st;
+  var can=e.can||{};
+  $("form").hidden=!can.message;$("note").hidden=!!can.message;
+  $("note").textContent=can.message?"":(e.why_not||"Observe only.")+(e.kind==="subagent"?" Started by the main agent; its events appear here as they happen.":"");
+  $("send").disabled=busy;$("stop").hidden=!(can.stop&&busy);
+}
+function details(label,body){var d=el("details","",[el("summary","",label),el("pre","",body)]);return d;}
+function render(e){
+  var log=$("log"),node;
+  if(log.firstChild&&log.firstChild.className==="empty")log.textContent="";
+  if(e.kind==="message"){node=el("div","ev "+e.who,[el("div","who",(WHO[e.who]||e.who)+(e.note?" ("+e.note+")":"")),el("div","msg "+e.who,e.text)]);}
+  else if(e.kind==="tool_call"){node=el("div","ev",[details("Used "+(e.tool||e.text),e.input||"")]);}
+  else if(e.kind==="tool_result"){node=el("div","ev",[details((e.error?"Tool error":"Tool result"),e.text||"(empty)")]);if(e.error)node.firstChild.className="bad";}
+  else if(e.kind==="subagent_started"){node=el("div","ev line",["Started a sub-agent: ",el("code","",e.text)," (open it from the launcher)"]);}
+  else if(e.kind==="subagent_finished"){node=el("div","ev line",["Sub-agent finished: ",el("code","",e.text)]);}
+  else if(e.kind==="result"){node=el("div","ev",[el("div","who","Sub-agent's result"),el("div","msg subagent",e.text)]);}
+  else if(e.kind==="denied"){node=el("div","ev line warn",["Not allowed: ",el("code","",e.tool||e.text)," ("+(e.reason||"needs approval")+")"]);}
+  else if(e.kind==="refused"){node=el("div","ev line bad","Not sent: "+(e.reason||"refused"));}
+  else if(e.kind==="error"){node=el("div","ev line bad",e.text);}
+  else if(e.kind==="stopped"){node=el("div","ev line warn",e.text);}
+  else if(e.kind==="turn_end"){node=e.error&&e.text!==lastSaid?el("div","ev line bad","The turn ended with an error: "+e.text):null;}
+  else if(e.kind==="status"){node=null;}
+  else{node=el("div","ev line",e.kind+": "+(e.text||""));}
+  if(e.kind==="message"&&e.who==="agent")lastSaid=e.text;
+  if(node){var near=log.scrollHeight-log.scrollTop-log.clientHeight<80;log.appendChild(node);if(near)log.scrollTop=log.scrollHeight;}
+}
+function poll(){
+  clearTimeout(timer);
+  call("events",{environment:env,after:after}).then(function(r){
+    busy=!!(r&&r.busy);
+    if(r&&r.environment)show(r.environment);
+    (r&&r.events||[]).forEach(function(e){after=Math.max(after,e.seq);render(e);});
+    if(!after&&!$("log").firstChild)$("log").appendChild(el("p","empty",info&&info.kind==="subagent"?"Nothing from this sub-agent yet.":"No messages yet. Say what you want; the agent starts blank."));
+    timer=setTimeout(poll,busy?700:2500);
+  },function(err){$("status").textContent="not reachable";$("status").className="status";timer=setTimeout(poll,5000);});
+}
+function start(){if(started)return;started=true;poll();}
+// no <form>: the view's frame is sandboxed without allow-forms, so a form's submit never fires
+function submit(){
+  var t=$("text").value.trim();if(!t||busy)return;
+  $("send").disabled=true;
+  call("send",{environment:env,text:t}).then(function(r){if(r&&r.accepted)$("text").value="";busy=!!(r&&r.accepted);poll();},
+    function(err){render({kind:"error",text:"Could not send: "+err.message});$("send").disabled=false;});
+}
+$("send").addEventListener("click",submit);
+$("text").addEventListener("keydown",function(ev){if(ev.key==="Enter"&&!ev.shiftKey){ev.preventDefault();submit();}});
+$("stop").addEventListener("click",function(){call("stop",{environment:env}).then(poll);});
+request("ui/initialize",{protocolVersion:"2026-01-26",appCapabilities:{},clientInfo:{name:"agent-chat",version:"0.1.0"}})
+  .then(function(r){applyContext(r&&r.hostContext);post({jsonrpc:"2.0",method:"ui/notifications/initialized",params:{}});setTimeout(start,1500);});
+})();
+</script>
+</body></html>

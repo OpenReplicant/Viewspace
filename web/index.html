@@ -17,8 +17,11 @@
 <body x-data="desk" x-cloak>
 <header class="topbar">
   <div class="brand"><span class="mark" aria-hidden="true"></span><span class="brand-name">Substrate</span></div>
-  <nav class="viewnav" id="viewnav" aria-label="Views">
+  <nav class="viewnav" id="viewnav" aria-label="Environments">
     <button type="button" class="navlink home-link" :class="homeLinkClass" :aria-current="homeCurrent" @click="goHome">Home</button>
+    <template x-for="e in envs" :key="e.key">
+      <button type="button" class="navlink" :class="e.navClass" :title="e.tip" @click="openView(e)"><span x-text="e.title"></span><span class="badge" x-text="e.product"></span></button>
+    </template>
     <template x-for="v in views" :key="v.key">
       <button type="button" class="navlink view-link" :class="v.navClass" :title="v.tip" @click="openView(v)"><span x-text="v.title"></span><span class="badge" x-text="v.product"></span></button>
     </template>
@@ -34,7 +37,7 @@
     <section id="home" class="home" x-show="showHome" aria-labelledby="home-title">
       <div class="home-inner">
         <h1 id="home-title">Substrate</h1>
-        <p class="lede">Your agent's workspace: what it has learned to decide, what it remembers, and how changes to it are judged.</p>
+        <p class="lede">Your agent's workspace: talk to it and watch its sub-agents, see what it has learned to decide, what it remembers, and how changes to it are judged. Each is an environment; open one from here or from the bar above.</p>
         <p class="facts" x-show="hasRoot"><span>Agent folder <code x-text="agentRoot"></code></span></p>
         <div class="back" x-show="hasOpen">
           <span class="muted" x-text="openText"></span>
@@ -42,14 +45,26 @@
         </div>
         <div class="cards">
           <template x-for="p in products" :key="p.name">
-            <article class="card" :data-server="p.name">
+            <article :class="p.cardClass" :data-server="p.name">
               <div class="card-head">
                 <h2 x-text="p.title"></h2>
                 <span class="status" :class="p.statusClass"><span class="dot" :class="p.dotClass"></span><span class="status-text" x-text="p.statusText"></span></span>
               </div>
               <p class="about" x-text="p.about"></p>
               <p class="problem" x-show="p.hasProblem" x-text="p.problem"></p>
-              <div class="card-views">
+              <ul class="env-list" x-show="p.hasEnvs" aria-label="Environments">
+                <template x-for="e in p.envs" :key="e.key">
+                  <li :class="e.rowClass">
+                    <span class="env-name" x-text="e.title"></span>
+                    <span class="badge" x-text="e.product"></span>
+                    <span :class="e.stateClass" x-text="e.state"></span>
+                    <span class="stub-tag" x-show="e.stub">stub</span>
+                    <span class="spacer"></span>
+                    <button type="button" class="btn open-env" :class="e.primary ? 'primary' : ''" :aria-label="e.openLabel" :title="e.tip" @click="openView(e)" x-text="e.action"></button>
+                  </li>
+                </template>
+              </ul>
+              <div class="card-views" x-show="p.showViews">
                 <template x-for="v in p.views" :key="v.key">
                   <button type="button" class="btn primary open-view" :aria-label="v.openLabel" @click="openView(v)" x-text="v.title"></button>
                 </template>

@@ -232,6 +232,20 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .card-views { display: flex; flex-wrap: wrap; gap: var(--s-space-2); margin-top: auto; padding-top: var(--s-space-2); }
 .card-views .none { margin: 0; font-size: var(--font-text-sm-size); color: var(--color-text-tertiary); }
 
+/* environments: the agent's card spans the row and lists the main agent and its sub-agents; the bar indents sub-agents */
+.env-card { grid-column: 1 / -1; }
+.env-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.env-row { display: flex; align-items: center; gap: var(--s-space-2); padding: var(--s-space-2) 0; border-top: var(--border-width-regular) solid var(--color-border-secondary); }
+.env-row:first-child { border-top: 0; }
+.env-row.depth-1 { padding-left: var(--s-space-5); }
+.env-row.depth-2 { padding-left: calc(2 * var(--s-space-5)); }
+.env-name { font-weight: var(--font-weight-medium); }
+.env-row .badge, .env-state { font-size: var(--font-text-xs-size); color: var(--color-text-tertiary); }
+.env-state.working { color: var(--color-text-info); }
+.stub-tag { font-size: var(--font-text-xs-size); color: var(--color-text-warning); border: var(--border-width-regular) solid currentColor; border-radius: var(--border-radius-full); padding: 0 6px; }
+.env-row .spacer { flex: 1; }
+.navlink.depth-1 .badge::before, .navlink.depth-2 .badge::before { content: "\21B3 "; }
+
 /* the Developer drawer */
 .dev {
   flex: none; width: 400px; max-width: 45vw; display: flex; flex-direction: column; min-height: 0;
