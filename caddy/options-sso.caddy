@@ -1,0 +1,44 @@
+# VIEWSPACE_SIGNIN=sso: caddy-security's sign-in page (Containerfile) with an OpenID Connect provider (Keycloak, Google,
+# Authentik, Dex, ...) beside the local user of portal mode (options-portal.caddy has its variables). Anyone the
+# provider signs in for this client may use the desktop: the provider decides who.
+#   VIEWSPACE_OIDC_URL           the provider's issuer URL (its /.well-known/openid-configuration is read)
+#   VIEWSPACE_OIDC_CLIENT_ID, VIEWSPACE_OIDC_CLIENT_SECRET   this desktop's client at the provider (secret: environment only)
+# The provider's redirect URI for this client: http://127.0.0.1:VIEWSPACE_PORT/auth/oauth2/sso/authorization-code-callback
+# authorize runs before every handle of the desktop's site (Caddyfile, signin_portal)
+order authorize before basic_auth
+security {
+	oauth identity provider sso {
+		realm sso
+		driver generic
+		client_id {env.VIEWSPACE_OIDC_CLIENT_ID}
+		client_secret {env.VIEWSPACE_OIDC_CLIENT_SECRET}
+		base_auth_url {$VIEWSPACE_OIDC_URL}
+		metadata_url {$VIEWSPACE_OIDC_URL}/.well-known/openid-configuration
+		scopes openid email profile
+	}
+	local identity store users {
+		realm local
+		path {$VIEWSPACE_STATE:/data/viewspace}/users.json
+		user {$VIEWSPACE_USER:owner} {
+			email {$VIEWSPACE_USER:owner}@localhost
+			password "{env.VIEWSPACE_PASSWORD}" overwrite
+			roles authp/admin authp/user
+		}
+	}
+	authentication portal viewspace {
+		crypto default token lifetime 86400
+		crypto key sign-verify {env.VIEWSPACE_TOKEN_SECRET}
+		enable identity store users
+		enable identity provider sso
+		cookie insecure on
+		transform user {
+			match realm sso
+			action add role authp/user
+		}
+	}
+	authorization policy viewspace {
+		set auth url /auth/
+		crypto key verify {env.VIEWSPACE_TOKEN_SECRET}
+		allow roles authp/admin authp/user
+	}
+}

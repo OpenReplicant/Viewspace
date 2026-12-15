@@ -1,7 +1,8 @@
 <!doctype html>
-<!-- Viewspace. Home lists the parts with their windows: MCP servers' ui:// views (an MCP Apps host: each a sandboxed
-     iframe on the sandbox origin, config.json) and the web UIs of apps.json (each its own page in a frame); a window opens
-     docked in the workspace (Dockview). The Developer drawer holds the layout JSON and the bridge's log.
+<!-- Viewspace. Home is the desktop: the parts with their windows, MCP servers' ui:// views (an MCP Apps host: each a
+     sandboxed iframe on the sandbox origin, config.json) and the web UIs of apps.json (each its own page in a frame); a
+     window opens over it (Dockview), and the taskbar at the bottom lists the open ones. The Settings drawer holds the desktop's settings (js/settings.js) and what the
+     server says about signing in; the Developer drawer holds the layout JSON and the bridge's log.
      No inline script or style: the page's CSP is `script-src 'self'; style-src 'self'` (README). Alpine's CSP build,
      Dockview and the launcher idea come from the Knowledge Kernel's desktop shell (Apache-2.0). -->
 <html lang="en">
@@ -15,32 +16,15 @@
 <script type="module" src="app.js"></script>
 </head>
 <body x-data="desk" x-cloak>
-<header class="topbar">
-  <div class="brand"><span class="mark" aria-hidden="true"></span><span class="brand-name" x-text="title">Viewspace</span></div>
-  <nav class="viewnav" id="viewnav" aria-label="Windows">
-    <button type="button" class="navlink home-link" :class="homeLinkClass" :aria-current="homeCurrent" @click="goHome">Home</button>
-    <template x-for="v in views" :key="v.key">
-      <button type="button" class="navlink view-link" :class="v.navClass" :title="v.tip" @click="openView(v)"><span x-text="v.title"></span><span class="badge" x-text="v.product"></span></button>
-    </template>
-  </nav>
-  <span class="spacer"></span>
-  <span class="health" :title="healthTip"><span class="dot" :class="healthClass"></span><span class="health-text" x-text="healthText"></span></span>
-  <button type="button" class="btn quiet" id="dev-toggle" aria-controls="dev" :aria-expanded="devExpanded" @click="toggleDev">Developer</button>
-</header>
 <p class="alert" role="alert" x-show="hasError" x-text="error"></p>
 <div class="body">
   <main class="work">
-    <div id="dock" class="dock"></div>
-    <section id="home" class="home" x-show="showHome" aria-labelledby="home-title">
+    <section id="home" class="home" aria-labelledby="home-title">
       <div class="home-inner">
         <h1 id="home-title" x-text="title">Viewspace</h1>
         <p class="lede" x-show="hasLede" x-text="lede"></p>
-        <p class="lede">Each part brings its own windows; open one from here or from the bar above.</p>
+        <p class="lede">Each part brings its own windows; open one from here or from Start, at the bottom left.</p>
         <p class="facts" x-show="hasRoot"><span>Agent folder <code x-text="agentRoot"></code></span></p>
-        <div class="back" x-show="hasOpen">
-          <span class="muted" x-text="openText"></span>
-          <button type="button" class="btn" @click="backToViews">Back to the open views</button>
-        </div>
         <div class="cards">
           <template x-for="p in products" :key="p.name">
             <article :class="p.cardClass" :data-server="p.name">
@@ -62,7 +46,61 @@
         </div>
       </div>
     </section>
+    <div id="dock" class="dock"></div>
   </main>
+  <aside class="dev" id="settings" x-show="setOpen" aria-label="Settings">
+    <div class="dev-head">
+      <h2>Settings</h2>
+      <span class="spacer"></span>
+      <button type="button" class="btn quiet" @click="toggleSettings">Close</button>
+    </div>
+    <div class="dev-body">
+      <section>
+        <h3>Look</h3>
+        <div class="fields">
+          <label for="set-appearance">Appearance</label>
+          <select id="set-appearance" x-model="appearance" @change="changeSettings">
+            <option value="system">As the system</option>
+            <option value="light">Light</option>
+            <option value="dark">Dark</option>
+          </select>
+          <label for="set-gap">Space between windows</label>
+          <span class="pair"><input id="set-gap" type="range" min="0" :max="gapMax" step="2" x-model.number="gap" @change="changeSettings"><span x-text="gapText"></span></span>
+        </div>
+      </section>
+      <section>
+        <h3>Windows</h3>
+        <p>Windows are Dockview's groups and panels (<a href="https://dockview.dev/docs/" target="_blank" rel="noopener noreferrer">Dockview's docs</a>).</p>
+        <div class="fields">
+          <label for="set-new">A new window opens</label>
+          <select id="set-new" x-model="newWindows" @change="changeSettings">
+            <option value="floating">Floating, each a step below the last</option>
+            <option value="split-then-tabs">Docked: beside the first, then as tabs</option>
+            <option value="tabs">Docked: as a tab</option>
+            <option value="split">Docked: beside the active one</option>
+          </select>
+        </div>
+        <div class="checks">
+          <label><input type="checkbox" x-model="floating" @change="changeSettings"> Windows may float</label>
+          <label><input type="checkbox" x-model="dragging" @change="changeSettings"> Windows and tabs may be dragged</label>
+          <label><input type="checkbox" x-model="singleTab" @change="changeSettings"> A window alone in its group: its tab fills the bar</label>
+        </div>
+        <div class="row">
+          <button type="button" class="btn" @click="resetSettings">Back to the defaults</button>
+          <span class="muted" x-text="settingsNote"></span>
+        </div>
+      </section>
+      <section>
+        <h3>This desktop</h3>
+        <p>Set by the server's environment; the variable is named on each line.</p>
+        <dl class="kv">
+          <template x-for="s in sessionRows" :key="s.name">
+            <div class="kv-row"><dt x-text="s.name"></dt><dd x-text="s.detail"></dd></div>
+          </template>
+        </dl>
+      </section>
+    </div>
+  </aside>
   <aside class="dev" id="dev" x-show="devOpen" aria-label="Developer">
     <div class="dev-head">
       <h2>Developer</h2>
@@ -72,7 +110,7 @@
     <div class="dev-body">
       <section>
         <h3>Layout</h3>
-        <p>The workspace as Dockview JSON. An agent may propose one; Apply uses it here.</p>
+        <p>The workspace as Dockview JSON (<a href="https://dockview.dev/docs/core/state/save/" target="_blank" rel="noopener noreferrer">its format</a>, <a href="https://dockview.dev/docs/api/dockview/options/" target="_blank" rel="noopener noreferrer">its options</a>; Dockview 8.6.2). An agent may propose one; Apply uses it here.</p>
         <textarea aria-label="Layout JSON" spellcheck="false" x-model="layoutText"></textarea>
         <div class="row">
           <button type="button" class="btn" @click="showLayout">Show current</button>
@@ -101,5 +139,28 @@
     </div>
   </aside>
 </div>
+<footer class="taskbar">
+  <div class="start-wrap" @click.outside="closeStart">
+    <button type="button" class="start" id="start" aria-haspopup="menu" aria-controls="start-menu" :aria-expanded="startExpanded" @click="toggleStart"><span class="mark" aria-hidden="true"></span><span class="brand-name" x-text="title">Viewspace</span></button>
+    <div class="start-menu" id="start-menu" role="menu" aria-labelledby="start" x-show="startOpen">
+      <p class="start-head">Open a window</p>
+      <template x-for="v in views" :key="v.key">
+        <button type="button" role="menuitem" class="start-item" :title="v.tip" @click="openView(v)"><span x-text="v.title"></span><span class="badge" x-text="v.product"></span></button>
+      </template>
+      <hr>
+      <button type="button" role="menuitem" class="start-item" @click="showDesktop">Show the desktop</button>
+    </div>
+  </div>
+  <nav class="tasks" id="tasks" aria-label="Open windows">
+    <template x-for="w in windows" :key="w.key">
+      <button type="button" :class="w.cls" :aria-pressed="w.pressed" :title="w.tip" @click="taskClick(w)"><span class="task-title" x-text="w.title"></span><span class="badge" x-text="w.product"></span></button>
+    </template>
+    <span class="tasks-none" x-show="noWindows">No windows open</span>
+  </nav>
+  <span class="health" :title="healthTip"><span class="dot" :class="healthClass"></span><span class="health-text" x-text="healthText"></span></span>
+  <button type="button" class="btn quiet" id="settings-toggle" aria-controls="settings" :aria-expanded="setExpanded" @click="toggleSettings">Settings</button>
+  <button type="button" class="btn quiet" id="dev-toggle" aria-controls="dev" :aria-expanded="devExpanded" @click="toggleDev">Developer</button>
+  <a class="btn quiet" href="/auth/logout" x-show="signedIn">Sign out</a>
+</footer>
 </body>
 </html>

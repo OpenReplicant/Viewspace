@@ -1,5 +1,5 @@
-/* Viewspace. One theme, light and dark (prefers-color-scheme). The colour, type and radius tokens use the
-   MCP Apps standard variable names (SEP-1865, "Theming"), so the same values are passed to every view in
+/* Viewspace. One theme, light and dark (:root[data-theme]: app.js sets it from Settings or the browser's preference).
+   The colour, type and radius tokens use the MCP Apps standard variable names (SEP-1865, "Theming"), so the same values are passed to every view in
    ui/initialize (hostContext.styles.variables) and views match the desktop. Desktop-only tokens start with --s-. */
 :root {
   color-scheme: light;
@@ -91,56 +91,58 @@
   --s-space-5: 24px;
   --s-space-6: 32px;
   --s-space-7: 48px;
-  --s-topbar: 52px;
+  --s-taskbar: 44px;
+  --s-desktop: #dfe4ea;          /* the desktop under the windows */
+  --s-titlebar: #f1f3f5;         /* a window's title bar; the window in front has --color-background-primary */
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    color-scheme: dark;
-    --color-background-primary: #181b1f;
-    --color-background-secondary: #111316;
-    --color-background-tertiary: #23272d;
-    --color-background-inverse: #e6e8eb;
-    --color-background-ghost: rgba(230, 232, 235, 0.06);
-    --color-background-info: #0f2e2c;
-    --color-background-danger: #3a1714;
-    --color-background-success: #12301b;
-    --color-background-warning: #33270b;
-    --color-background-disabled: #1f2328;
-    --color-text-primary: #e6e8eb;
-    --color-text-secondary: #bcc3cc;
-    --color-text-tertiary: #969fa9;
-    --color-text-inverse: #111316;
-    --color-text-info: #5cc8bd;
-    --color-text-danger: #ff8a80;
-    --color-text-success: #6bd389;
-    --color-text-warning: #e6b84a;
-    --color-text-disabled: #6b737d;
-    --color-text-ghost: #969fa9;
-    --color-border-primary: #3d444c;
-    --color-border-secondary: #2c3238;
-    --color-border-tertiary: #23272d;
-    --color-border-inverse: #e6e8eb;
-    --color-border-info: #5cc8bd;
-    --color-border-danger: #ff8a80;
-    --color-border-success: #6bd389;
-    --color-border-warning: #e6b84a;
-    --color-border-disabled: #2c3238;
-    --color-ring-primary: #5cc8bd;
-    --color-ring-secondary: #6b737d;
-    --color-ring-inverse: #111316;
-    --color-ring-info: #5cc8bd;
-    --color-ring-danger: #ff8a80;
-    --color-ring-success: #6bd389;
-    --color-ring-warning: #e6b84a;
-    --shadow-hairline: 0 0 0 1px rgba(0, 0, 0, 0.4);
-    --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4);
-    --shadow-md: 0 2px 8px rgba(0, 0, 0, 0.45);
-    --shadow-lg: 0 12px 32px rgba(0, 0, 0, 0.55);
-    --s-accent: #5cc8bd;
-    --s-accent-hover: #7fd8cf;
-    --s-accent-text: #0b1716;
-  }
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --color-background-primary: #181b1f;
+  --color-background-secondary: #111316;
+  --color-background-tertiary: #23272d;
+  --color-background-inverse: #e6e8eb;
+  --color-background-ghost: rgba(230, 232, 235, 0.06);
+  --color-background-info: #0f2e2c;
+  --color-background-danger: #3a1714;
+  --color-background-success: #12301b;
+  --color-background-warning: #33270b;
+  --color-background-disabled: #1f2328;
+  --color-text-primary: #e6e8eb;
+  --color-text-secondary: #bcc3cc;
+  --color-text-tertiary: #969fa9;
+  --color-text-inverse: #111316;
+  --color-text-info: #5cc8bd;
+  --color-text-danger: #ff8a80;
+  --color-text-success: #6bd389;
+  --color-text-warning: #e6b84a;
+  --color-text-disabled: #6b737d;
+  --color-text-ghost: #969fa9;
+  --color-border-primary: #3d444c;
+  --color-border-secondary: #2c3238;
+  --color-border-tertiary: #23272d;
+  --color-border-inverse: #e6e8eb;
+  --color-border-info: #5cc8bd;
+  --color-border-danger: #ff8a80;
+  --color-border-success: #6bd389;
+  --color-border-warning: #e6b84a;
+  --color-border-disabled: #2c3238;
+  --color-ring-primary: #5cc8bd;
+  --color-ring-secondary: #6b737d;
+  --color-ring-inverse: #111316;
+  --color-ring-info: #5cc8bd;
+  --color-ring-danger: #ff8a80;
+  --color-ring-success: #6bd389;
+  --color-ring-warning: #e6b84a;
+  --shadow-hairline: 0 0 0 1px rgba(0, 0, 0, 0.4);
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --shadow-md: 0 2px 8px rgba(0, 0, 0, 0.45);
+  --shadow-lg: 0 12px 32px rgba(0, 0, 0, 0.55);
+  --s-accent: #5cc8bd;
+  --s-accent-hover: #7fd8cf;
+  --s-accent-text: #0b1716;
+  --s-desktop: #0b0d10;
+  --s-titlebar: #1c2025;
 }
 
 [x-cloak] { display: none !important; }
@@ -172,24 +174,52 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .btn.danger { color: var(--color-text-danger); }
 :focus-visible { outline: 2px solid var(--color-ring-primary); outline-offset: 2px; }
 
-/* top bar */
-.topbar {
-  flex: none; height: var(--s-topbar); display: flex; align-items: center; gap: var(--s-space-3);
-  padding: 0 var(--s-space-4); background: var(--color-background-primary);
-  border-bottom: var(--border-width-regular) solid var(--color-border-secondary);
+/* the taskbar, at the bottom: Start, the open windows, then the desktop's state and drawers */
+.taskbar {
+  flex: none; order: 2; height: var(--s-taskbar); display: flex; align-items: center; gap: var(--s-space-2);
+  padding: 0 var(--s-space-2); background: var(--color-background-primary);
+  border-top: var(--border-width-regular) solid var(--color-border-secondary); position: relative; z-index: 1100;
 }
-.brand { display: flex; align-items: center; gap: var(--s-space-2); font-size: var(--font-heading-sm-size); font-weight: var(--font-weight-semibold); margin-right: var(--s-space-2); white-space: nowrap; }
-.brand .mark { width: 18px; height: 18px; border-radius: 5px; background: var(--s-accent); box-shadow: inset 0 -6px 0 rgba(0, 0, 0, 0.18); }
-.viewnav { display: flex; align-items: center; gap: var(--s-space-1); min-width: 0; overflow-x: auto; scrollbar-width: none; }
-.navlink {
-  display: inline-flex; align-items: baseline; gap: 6px; height: 34px; padding: 0 var(--s-space-3); white-space: nowrap;
-  border: 0; border-radius: var(--border-radius-md); background: transparent; color: var(--color-text-secondary);
-  font-weight: var(--font-weight-medium); line-height: 34px;
+.start-wrap { position: relative; flex: none; }
+.start {
+  display: inline-flex; align-items: center; gap: var(--s-space-2); height: 34px; padding: 0 var(--s-space-3);
+  border: 0; border-radius: var(--border-radius-md); background: transparent;
+  font-weight: var(--font-weight-semibold); white-space: nowrap;
 }
-.navlink:hover { background: var(--color-background-ghost); color: var(--color-text-primary); }
-.navlink.current { background: var(--color-background-tertiary); color: var(--color-text-primary); }
-.navlink:focus-visible { outline-offset: -2px; }   /* .viewnav scrolls, so an outside ring would be clipped */
-.navlink .badge { font-size: var(--font-text-xs-size); font-weight: var(--font-weight-normal); color: var(--color-text-tertiary); }
+.start:hover, .start[aria-expanded="true"] { background: var(--color-background-tertiary); }
+.start .mark { width: 18px; height: 18px; border-radius: 5px; background: var(--s-accent); box-shadow: inset 0 -6px 0 rgba(0, 0, 0, 0.18); }
+.start-menu {
+  position: absolute; left: 0; bottom: calc(100% + 6px); min-width: 280px; max-height: 70vh; overflow: auto;
+  padding: var(--s-space-2); display: flex; flex-direction: column; gap: 2px;
+  background: var(--color-background-primary); border: var(--border-width-regular) solid var(--color-border-primary);
+  border-radius: var(--border-radius-lg); box-shadow: var(--shadow-lg);
+}
+.start-head { margin: var(--s-space-1) var(--s-space-2) var(--s-space-2); font-size: var(--font-text-xs-size); font-weight: var(--font-weight-semibold); color: var(--color-text-tertiary); text-transform: uppercase; letter-spacing: 0.04em; }
+.start-menu hr { width: 100%; margin: var(--s-space-1) 0; border: 0; border-top: var(--border-width-regular) solid var(--color-border-secondary); }
+.start-item {
+  display: flex; align-items: baseline; gap: var(--s-space-2); width: 100%; padding: 7px var(--s-space-3); text-align: left;
+  border: 0; border-radius: var(--border-radius-md); background: transparent;
+}
+.start-item:hover, .start-item:focus-visible { background: var(--color-background-tertiary); }
+.badge { font-size: var(--font-text-xs-size); font-weight: var(--font-weight-normal); color: var(--color-text-tertiary); }
+.tasks { flex: 1; display: flex; align-items: center; gap: var(--s-space-1); min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.task {
+  position: relative; flex: 0 1 200px; min-width: 96px; display: inline-flex; align-items: baseline; gap: 6px; height: 34px;
+  padding: 0 var(--s-space-3); border: 0; border-radius: var(--border-radius-md); background: var(--color-background-ghost);
+  color: var(--color-text-secondary); font-weight: var(--font-weight-medium); line-height: 34px; white-space: nowrap; overflow: hidden;
+}
+.task-title { overflow: hidden; text-overflow: ellipsis; }
+.task:hover { background: var(--color-background-tertiary); color: var(--color-text-primary); }
+.task.current { background: var(--color-background-tertiary); color: var(--color-text-primary); }
+.task::after {   /* the line under an open window's button: long for the one in front, short for the others */
+  content: ""; position: absolute; left: 50%; bottom: 2px; width: 10px; height: 3px; margin-left: -5px;
+  border-radius: 2px; background: var(--color-text-tertiary);
+}
+.task.current::after { width: 24px; margin-left: -12px; background: var(--s-accent); }
+.task.minimised { color: var(--color-text-tertiary); }
+.task.minimised::after { background: transparent; }
+.task:focus-visible { outline-offset: -2px; }
+.tasks-none { font-size: var(--font-text-sm-size); color: var(--color-text-tertiary); padding: 0 var(--s-space-2); }
 .health { display: inline-flex; align-items: center; gap: 6px; font-size: var(--font-text-sm-size); color: var(--color-text-secondary); white-space: nowrap; }
 .dot { width: 8px; height: 8px; border-radius: var(--border-radius-full); background: var(--color-text-disabled); flex: none; }
 .dot.ok { background: var(--color-text-success); }
@@ -201,14 +231,13 @@ button { font: inherit; color: inherit; cursor: pointer; }
   background: var(--color-background-danger); border-bottom: var(--border-width-regular) solid var(--color-border-secondary);
 }
 
-/* the work area: the dock, with Home laid over it */
+/* the work area: Home is the desktop, the windows (the dock) over it. The dock lets clicks through to the desktop
+   except on a window, and takes them all while a window is dragged (to show where it would dock). */
 .body { flex: 1; display: flex; min-height: 0; }
-.work { position: relative; flex: 1; min-width: 0; }
-#dock { position: absolute; inset: 0; }
-.home {
-  position: absolute; inset: 0; z-index: 5; overflow: auto; background: var(--color-background-secondary);
-  padding: var(--s-space-7) var(--s-space-5);
-}
+.work { position: relative; flex: 1; min-width: 0; background: var(--s-desktop); }
+#dock { position: absolute; inset: 0; z-index: 1; pointer-events: none; }
+#dock .dv-groupview, #dock .dv-resize-container, #dock .dv-sash, #dock.dragging, #dock.dragging * { pointer-events: auto; }
+.home { position: absolute; inset: 0; z-index: 0; overflow: auto; padding: var(--s-space-7) var(--s-space-5); }
 .home-inner { max-width: 1040px; margin: 0 auto; }
 .home h1 { font-size: var(--font-heading-2xl-size); line-height: var(--font-heading-2xl-line-height); letter-spacing: -0.01em; }
 .lede { margin: var(--s-space-2) 0 0; font-size: var(--font-text-lg-size); line-height: 26px; color: var(--color-text-secondary); max-width: 62ch; }
@@ -284,7 +313,9 @@ a.btn { text-decoration: none; display: inline-flex; align-items: center; }
   --dv-edge-dock-indicator-color: var(--s-accent);
   --dv-floating-box-shadow: var(--shadow-lg);
   --dv-floating-border: 1px solid var(--color-border-primary);
-  --dv-floating-titlebar-height: 28px;
+  --dv-floating-titlebar-height: 34px;
+  --dv-floating-titlebar-background-color: var(--s-titlebar);
+  --dv-floating-titlebar-border-bottom: var(--border-width-regular) solid var(--color-border-secondary);
   font-family: var(--font-sans);
 }
 #dock .dv-tabs-and-actions-container { border-bottom: var(--border-width-regular) solid var(--color-border-secondary); }
@@ -305,10 +336,49 @@ a.btn { text-decoration: none; display: inline-flex; align-items: center; }
 iframe.view-frame { display: block; width: 100%; height: 100%; border: 0; background: transparent; }
 
 @media (max-width: 1100px) {
-  .navlink .badge, .vtab-badge { display: none; }   /* side by side, a tab's badge pushed its neighbours out of view */
+  .task .badge, .vtab-badge { display: none; }   /* side by side, a badge pushed its neighbours out of view */
   .home { padding: var(--s-space-6) var(--s-space-4); }
 }
 @media (max-width: 760px) {
   .brand-name { display: none; }
   .health .health-text { display: none; }
 }
+
+/* Settings: a form in the drawer (.dev) */
+.fields { display: grid; grid-template-columns: max-content 1fr; gap: var(--s-space-2) var(--s-space-3); align-items: center; font-size: var(--font-text-sm-size); }
+.fields label { color: var(--color-text-secondary); }
+.fields select, .fields input[type="range"] { font: inherit; max-width: 100%; }
+.fields .pair { display: flex; align-items: center; gap: var(--s-space-2); }
+.checks { display: flex; flex-direction: column; gap: var(--s-space-1); font-size: var(--font-text-sm-size); }
+.checks label { display: flex; align-items: center; gap: var(--s-space-2); }
+
+/* Windows. Dockview's own backgrounds go transparent, so the desktop shows where no window is. A floating window is a
+   card with a title bar (app.js puts the title and buttons in Dockview's .dv-floating-titlebar); one holding a single
+   view hides its tab strip, as the title bar names it. */
+#dock .dv-dockview, #dock .dv-shell, #dock .dv-grid-view, #dock .dv-floating-overlay-host { background: transparent; }
+#dock .dv-resize-container {
+  border-radius: var(--border-radius-lg); overflow: hidden; border: var(--border-width-regular) solid var(--color-border-primary);
+  box-shadow: var(--shadow-md); background: var(--color-background-primary);
+}
+#dock .dv-resize-container.win-active { box-shadow: var(--shadow-lg); border-color: var(--color-border-primary); }
+#dock .dv-resize-container.win-minimised { display: none; }
+#dock.docked-hidden .dv-shell > .dv-split-view-container, #dock.docked-hidden .dv-shell > .dv-split-view-container *,
+#dock.docked-hidden .dv-render-overlay:not(.dv-render-overlay-float) { visibility: hidden; }
+#dock .dv-resize-container.win-max { border-radius: 0; border-width: 0; }
+#dock .dv-floating-titlebar {
+  display: flex; align-items: center; gap: var(--s-space-2); padding: 0 var(--s-space-1) 0 var(--s-space-3);
+  cursor: default; user-select: none;
+}
+#dock .win-active > .dv-floating-titlebar { background: var(--color-background-primary); }
+.win-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--font-text-sm-size); font-weight: var(--font-weight-semibold); color: var(--color-text-secondary); }
+.win-active .win-title { color: var(--color-text-primary); }
+.win-buttons, .win-docked-actions { display: flex; align-items: center; gap: 2px; height: 100%; }
+.win-docked-actions { padding: 0 var(--s-space-1); }
+.win-btn {
+  display: inline-grid; place-items: center; width: 30px; height: 26px; padding: 0; border: 0;
+  border-radius: var(--border-radius-sm); background: transparent; color: var(--color-text-secondary);
+}
+.win-btn:hover { background: var(--color-background-ghost); color: var(--color-text-primary); }
+.win-btn.win-close:hover { background: var(--color-text-danger); color: var(--color-text-inverse); }
+#dock .win-one .dv-tabs-and-actions-container { display: none; }
+#dock .dv-resize-container .win-docked-actions { display: none; }   /* a floating window has the title bar's buttons */

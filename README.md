@@ -7,7 +7,7 @@ A desktop for agent-first work, in one web page with no build step. It opens **w
 - **web UIs**: existing programs' own pages (a terminal, a sessions browser, a database's console), each in a frame on
   its own origin.
 
-Home lists the parts with their windows; a window opens docked in the workspace (Dockview). Viewspace knows no product:
+Home, the desktop, lists the parts with their windows; a window opens over it (Dockview), and a taskbar lists the open ones. Viewspace knows no product:
 the composition that runs it says what its servers and web UIs are, in words, through four files (below).
 
 Origins: the launcher shell, Alpine's CSP build and the window idea come from the Knowledge Kernel's desktop
@@ -57,7 +57,25 @@ Caddy serves these four from `VIEWSPACE_GEN` (the committed `web/` copies only s
 
 ## Signing in
 
-One sign-in for the desktop and every web UI it serves, with stock Caddy only (no single sign-on needed from the web UIs):
+`VIEWSPACE_SIGNIN` chooses how a person signs in to the desktop; the web UIs it serves (`import app`) get one sign-in
+with it, whichever is chosen:
+
+| `VIEWSPACE_SIGNIN` | How | Caddy |
+|---|---|---|
+| `password` (default) | the browser's own prompt at `/_signin`, against `VIEWSPACE_ACCOUNTS` | stock |
+| `portal` | a sign-in page at `/auth/` (caddy-security) with one local user, `VIEWSPACE_USER` (default `owner`) and `VIEWSPACE_PASSWORD`; a session every request needs; sign out at `/auth/logout` | `caddy/` |
+| `sso` | the same page, also offering an OpenID Connect provider (`VIEWSPACE_OIDC_URL`, `_CLIENT_ID`, `_CLIENT_SECRET`): Keycloak, Authentik, Dex, Google... | `caddy/` |
+| `off` | no sign-in; the web UIs show their own | stock |
+
+The global options of each are `caddy/options-MODE.caddy` (mounted at `VIEWSPACE_CADDY`, default `/srv/caddy`); the
+part in the desktop's site is the snippet `signin_MODE` in the `Caddyfile`. Another provider, or another way (a
+`forward_auth` to an identity-aware proxy), is another pair of the two. `portal` and `sso` need `VIEWSPACE_TOKEN_SECRET`
+(32 characters or more; it signs the sessions) and a writable `VIEWSPACE_STATE` (default `/data/viewspace`); in `sso`,
+who may sign in is the provider's to decide, and the redirect URI to register with it is
+`http://127.0.0.1:VIEWSPACE_PORT/auth/oauth2/sso/authorization-code-callback`.
+
+How the web UIs get the user's sign-in (`password`; in `portal` and `sso`, steps 1 and 2 are the sign-in page and
+the page's first load, and a user's name is their email, `owner@localhost` for the local user):
 
 1. A user opens `/_signin` on the desktop's origin and gives a name and password (the browser's own prompt, checked
    against the bcrypt hashes in `VIEWSPACE_ACCOUNTS`).
@@ -69,10 +87,26 @@ One sign-in for the desktop and every web UI it serves, with stock Caddy only (n
    `KEY/APP "CREDENTIAL"`, the whole `Authorization` value: `Basic ...`, `Bearer ...`) and loses the cookie; one
    without gets the web UI's own sign-in.
 
-Give the three by environment, never in a file: they are secrets. What one browser on a host may still do: every web
-page served from `127.0.0.1` sees the cookie, whatever its port; a web UI of its own host name (`NAME.localhost`)
-would not. A more mature way, later: an identity-aware proxy (Keycloak; a Caddy auth module) signs users in, and
-credentials come from a secret store when needed; the web UIs' side stays as it is. `dev/serve.py` has no sign-in.
+Give the secrets by environment, never in a file. What one browser on a host may still do: every web page served from
+`127.0.0.1` sees the cookie, whatever its port; a web UI of its own host name (`NAME.localhost`) would not.
+`dev/serve.py` has no sign-in.
+
+### Caddy with the plugins
+
+`portal`, `sso` and files (below) need Caddy with caddy-security and caddy-webdav, built by `caddy/Containerfile`
+(`podman build -t viewspace-caddy caddy/`, pinned versions inside); everything else runs on the stock image.
+
+## Files and settings
+
+With `VIEWSPACE_FILES=on`, `/_files/` is a WebDAV folder (RFC 4918, caddy-webdav) in `VIEWSPACE_STATE/files`, which
+must exist: under `portal` and `sso` each user's own (`files/NAME/`, made on first save), otherwise one for all. The page
+keeps its settings there, in `settings.json`; with files off, in the browser (`localStorage`). `/_session` says which
+sign-in, who, and whether files are on.
+
+Settings (the taskbar's Settings; `web/js/settings.js`): appearance (as the system, light, dark), the space between
+windows, where a new window opens (floating, each a step below the last; or docked: beside the first then as tabs, as a
+tab, beside), and whether windows may
+float, be dragged, and fill the tab bar when alone. The drawer also shows what the server's environment set.
 
 ## Layout of `web/`
 
@@ -84,7 +118,7 @@ credentials come from a secret store when needed; the web UIs' side stays as it 
 - `js/mcp-client.js`: the browser MCP client (initialize with the `io.modelcontextprotocol/ui` extension, session id,
   JSON or SSE replies, tools/list, resources/list, resources/read, tools/call, one re-initialise on a lost session).
 - `js/bridge-core.js`: pure validation and decisions (node-tested). `js/bridge.js`: the iframe and the calls.
-  `js/layout.js`: the layout checks and where a new view goes (node-tested).
+  `js/layout.js`: the layout checks and where a new view goes; `js/settings.js`: the settings (both node-tested).
 - `sandbox.html`, `sandbox.js`: the proxy.
 
 ## The bridge
@@ -113,17 +147,22 @@ marked `readOnlyHint`, and it needs no arguments; otherwise the view gets an emp
 
 ## The page
 
-A bar along the top (Home, the windows by what they show with their part as a badge, how many servers are running,
-Developer). With nothing open, the home screen: one card per part (server or web UI) with its status, a line on what it is for, its views as
-buttons and, when it is not running, how to start it. A view opens docked and fills the work area; the second opens beside
-the first, and further ones as tabs in the active group. Nothing opens floating (a person can still drag a tab out).
+A desktop with a taskbar along the bottom: Start (the views to open, and Show the desktop), a button per open window
+with its part as a badge (a click brings it to the front, or minimises it when it is in front), how many servers are
+running, Settings and Developer. The desktop is Home: one card per part (server or web UI) with its status, a line on
+what it is for, its views as buttons and, when it is not running, how to start it. A view opens as a floating window, each
+a step below the last; its title bar has the title and Minimise, Dock, Maximise (fills the work area, over the other
+windows; again to restore) and Close, and it moves by its title bar. Docked windows tile the work area under the floating
+ones, as tabs and splits that a person drags about; their header's Float button floats one again, and they minimise
+together. Settings can open new windows docked instead. Maximise places a floating group through Dockview's component
+(`dock.component.floatingGroups`, 8.6.2), as Dockview's API moves one only by dragging.
 
 ## The layout
 
 Dockview's `toJSON()`, kept in `localStorage` (`viewspace.layout.v2`). In the page: `window.desktop.layout` (read) and `window.desktop.setLayout(json)` (apply); the Developer drawer's
 Layout box does the same by hand, beside the servers and the bridge's log. A layout is applied only if no window in it is
-smaller than 320x200 (checked in the JSON and again once laid out), it has no popout windows and its views are all in panels;
-otherwise the saved one is dropped and the page starts at home. An agent may later propose a layout as that JSON.
+smaller than 320x200 (checked in the JSON, and a docked one again once laid out), it has no popout windows and its views are all in panels;
+otherwise the saved one is dropped and the page starts with no windows. An agent may later propose a layout as that JSON.
 
 ## How an MCP server exposes a view
 
@@ -135,7 +174,8 @@ The view is an HTML page speaking JSON-RPC to `window.parent` (`ui/initialize`, 
 ## Tests
 
 `go test ./...`: the vendored files' hashes and licences, the committed JSON, no inline script or style in the pages,
-only local modules, the Caddyfile and `dev/serve.py` sending the same policy and sandbox files, and `web/` embedded
+only local modules, the Caddyfile and `dev/serve.py` sending the same policy and sandbox files, each sign-in and
+files mode having its parts, and `web/` embedded
 (`viewspace.go`); then `test/bridge.test.mjs` in node (the bridge's decisions, CSP building, the MCP client; skipped
 without node) and, with `VIEWSPACE_MCP_PYTHON` set to a Python with `mcp` 2.x, the fixture server in process
 (`dev/check_fixture.py`).

@@ -9,14 +9,99 @@
 #   VIEWSPACE_FRAME_SRC        the web UIs' origins (apps.json), space-separated, for the page's frame-src
 #                              (and apps.caddy, one line per web UI this Caddy serves, `import app NAME PORT HOST:PORT`;
 #                              may be empty)
-#   Signing in (README, "Signing in"; each may be empty, which turns it off; secrets: give them by environment only):
-#   VIEWSPACE_ACCOUNTS         lines `NAME BCRYPT-HASH`, the desktop's users (`caddy hash-password`)
+#   VIEWSPACE_CADDY {/srv/caddy}  this repository's caddy/ (read-only): the parts the toggles below choose
+#   Signing in (README, "Signing in"; secrets: give them by environment only):
+#   VIEWSPACE_SIGNIN {password}  off; password (stock Caddy: the browser's own prompt, VIEWSPACE_ACCOUNTS); portal (a
+#                              sign-in page, caddy/options-portal.caddy) or sso (the same with an OpenID Connect provider,
+#                              caddy/options-sso.caddy): these two need the Caddy of caddy/Containerfile
+#   VIEWSPACE_ACCOUNTS         password mode: lines `NAME BCRYPT-HASH`, the desktop's users (`caddy hash-password`)
 #   VIEWSPACE_KEYS             lines `NAME KEY`: each user's key, random, known only to this server
 #   VIEWSPACE_LOGINS           lines `KEY/APP "CREDENTIAL"`: the Authorization a user's requests to a web UI carry
+#   Files (README, "Files"):
+#   VIEWSPACE_FILES {off}      on: /_files/ is a WebDAV folder the page keeps its settings in (each signed-in user's
+#                              own under portal and sso); needs the Caddy of caddy/Containerfile
+#   VIEWSPACE_STATE {/data/viewspace}  where the server keeps what it writes (files/, portal's users.json); writable
 {
 	admin off
 	auto_https off
 	persist_config off
+	import {$VIEWSPACE_CADDY:/srv/caddy}/options-{$VIEWSPACE_SIGNIN:password}.caddy
+}
+
+# Signing in, the part in the desktop's site, by VIEWSPACE_SIGNIN. Each sets {viewspace_key}: the signed-in user's key
+# (VIEWSPACE_KEYS), which the browser keeps in a cookie that no script reads (HttpOnly) and no other site's request
+# carries (SameSite=Strict); cookies are per host, not per port, so the web UIs' origins (127.0.0.1:PORT) get it too.
+(signin_key) {
+	map {http.auth.user.id} {viewspace_key} {
+		{$VIEWSPACE_KEYS}
+		default none
+	}
+}
+# who is signed in, empty when no one or when only /_signin knows (password)
+(signin_user) {
+	map {http.auth.user.id} {viewspace_user} {
+		default {http.auth.user.id}
+	}
+}
+(signin_off) {
+	vars viewspace_key none
+}
+# password: once per user, the browser's own prompt at /_signin; only that request knows who signed in.
+(signin_password) {
+	import signin_key
+	handle /_signin {
+		route {
+			basic_auth {
+				{$VIEWSPACE_ACCOUNTS}
+			}
+			header Set-Cookie "viewspace_key={viewspace_key}; Path=/; HttpOnly; SameSite=Strict"
+			redir * / 303
+		}
+	}
+}
+# portal and sso: caddy-security's pages at /auth/ (sign in, sign out); every other request needs a session, so each
+# knows who signed in; /_signin sets the key's cookie and returns to the desktop.
+(signin_portal) {
+	import signin_key
+	handle /auth* {
+		route {
+			authenticate with viewspace
+		}
+	}
+	# ordered before every handle (options-portal.caddy)
+	@not_auth not path /auth*
+	authorize @not_auth with viewspace
+	# the key's cookie with the page itself too, so the sign-in page's return to / is enough
+	header / >Set-Cookie "viewspace_key={viewspace_key}; Path=/; HttpOnly; SameSite=Strict"
+	handle /_signin {
+		header Set-Cookie "viewspace_key={viewspace_key}; Path=/; HttpOnly; SameSite=Strict"
+		redir * / 303
+	}
+}
+(signin_sso) {
+	import signin_portal
+}
+
+# Files: /_files/ is a WebDAV folder (RFC 4918) in VIEWSPACE_STATE/files, for the page (its settings) and for anyone
+# else with a WebDAV client. Under portal and sso each user has their own folder, files/USER/.
+(files_off) {
+	handle /_files/* {
+		respond "files are off (VIEWSPACE_FILES)" 404
+	}
+}
+(files_on) {
+	handle /_files/* {
+		route {
+			# a user's name is their folder's: one that could leave it (a slash, say) is refused
+			@odd_user vars_regexp {viewspace_user} [^A-Za-z0-9@._+-]
+			respond @odd_user "this user's name cannot be a folder" 403
+			uri strip_prefix /_files
+			rewrite * /{viewspace_user}{uri}
+			webdav {
+				root {$VIEWSPACE_STATE:/data/viewspace}/files
+			}
+		}
+	}
 }
 
 # /mcp/<name>/* -> the server at /*  (an MCP SDK's endpoint is /mcp, so /mcp/<name>/mcp -> upstream /mcp).
@@ -70,33 +155,27 @@ import {$VIEWSPACE_GEN:/srv/gen}/apps.caddy
 http://:{$VIEWSPACE_PORT:8100} {
 	bind 127.0.0.1
 
+	# What web/ needs and nothing more: no inline script or style, frames only from the sandbox origin (the servers'
+	# views) and from the web UIs it opens as windows. Same as dev/serve.py's. Not on the sign-in pages (/auth/, portal
+	# and sso), which are caddy-security's own and post a form.
+	@desktop_page not path /auth /auth/*
+	header @desktop_page Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-src http://127.0.0.1:{$VIEWSPACE_SANDBOX_PORT:8101} {$VIEWSPACE_FRAME_SRC}; object-src 'none'; base-uri 'none'; form-action 'none'"
 	header {
-		# What web/ needs and nothing more: no inline script or style, frames only from the sandbox origin (the
-		# servers' views) and from the web UIs it opens as windows. Same as dev/serve.py's.
-		Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-src http://127.0.0.1:{$VIEWSPACE_SANDBOX_PORT:8101} {$VIEWSPACE_FRAME_SRC}; object-src 'none'; base-uri 'none'; form-action 'none'"
 		X-Content-Type-Options nosniff
 		Referrer-Policy no-referrer
 		Cache-Control no-store
 		-Server
 	}
 
+	import signin_{$VIEWSPACE_SIGNIN:password}
+	import signin_user
 	import {$VIEWSPACE_GEN:/srv/gen}/servers.caddy
+	import files_{$VIEWSPACE_FILES:off}
 
-	# Signing in: once per user, the browser's own prompt; the browser then holds the user's key in a cookie that no
-	# script reads (HttpOnly) and no other site's request carries (SameSite=Strict); cookies are per host, not per
-	# port, so the web UIs' origins (127.0.0.1:PORT) get it too.
-	map {http.auth.user.id} {viewspace_key} {
-		{$VIEWSPACE_KEYS}
-		default none
-	}
-	handle /_signin {
-		route {
-			basic_auth {
-				{$VIEWSPACE_ACCOUNTS}
-			}
-			header Set-Cookie "viewspace_key={viewspace_key}; Path=/; HttpOnly; SameSite=Strict"
-			redir * / 303
-		}
+	# What this desktop offers, for its Settings: the sign-in mode, who is signed in (portal and sso), files on or off.
+	handle /_session {
+		header Content-Type application/json
+		respond `{"signin":"{$VIEWSPACE_SIGNIN:password}","user":"{viewspace_user}","files":"{$VIEWSPACE_FILES:off}"}`
 	}
 
 	@generated path /config.json /servers.json /apps.json

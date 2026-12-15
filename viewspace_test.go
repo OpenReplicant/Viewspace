@@ -220,3 +220,29 @@ func TestSigningInKeepsTheKeyInCaddy(t *testing.T) {
 		}
 	}
 }
+
+// Each VIEWSPACE_SIGNIN and VIEWSPACE_FILES value names its parts: the global options it imports (caddy/) and the
+// snippet the desktop's site imports.
+func TestEachToggleHasItsParts(t *testing.T) {
+	caddy := read(t, "Caddyfile")
+	for _, want := range []string{
+		"import {$VIEWSPACE_CADDY:/srv/caddy}/options-{$VIEWSPACE_SIGNIN:password}.caddy",
+		"import signin_{$VIEWSPACE_SIGNIN:password}",
+		"import files_{$VIEWSPACE_FILES:off}",
+	} {
+		if !strings.Contains(caddy, want) {
+			t.Errorf("Caddyfile: no %q", want)
+		}
+	}
+	for _, mode := range []string{"off", "password", "portal", "sso"} {
+		read(t, "caddy/options-"+mode+".caddy")
+		if !strings.Contains(caddy, "(signin_"+mode+")") {
+			t.Errorf("Caddyfile: no snippet signin_%s", mode)
+		}
+	}
+	for _, mode := range []string{"off", "on"} {
+		if !strings.Contains(caddy, "(files_"+mode+")") {
+			t.Errorf("Caddyfile: no snippet files_%s", mode)
+		}
+	}
+}
