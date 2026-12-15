@@ -110,6 +110,40 @@ browser's answer (Caddy's `forward_auth`). Caddy drops an `X-Viewspace-Login` th
 answer only Caddy (on the host, or a network only Caddy reaches). Each is the snippet `credentials_NAME` in the
 `Caddyfile`; another store (a secrets manager, a vault) is a program answering the contract, or another snippet.
 
+#### A credential store: OpenBao
+
+`cmd/viewspace-openbao/` is a program (Go, standard library only) that answers the endpoint's contract from OpenBao
+(written against v2.7.3). For user U and web UI A it reads the KV v2 secret `viewspace/U/A` in the mount `secret` and
+returns its field `authorization`, the whole `Authorization` value, as `X-Viewspace-Login`: no such secret, or no field,
+is 204 (the web UI's own sign-in); OpenBao not answering is 502; a user or app name with a character outside
+`A-Za-z0-9@._+-` is 400, so no name reaches another path.
+
+```sh
+go run ./cmd/viewspace-openbao            # or go build, and run the binary
+bao kv put -mount=secret viewspace/owner@localhost/grafana authorization="Basic ..."
+```
+
+Caddy is told with `VIEWSPACE_CREDENTIALS=endpoint VIEWSPACE_CREDENTIALS_URL=127.0.0.1:8290` (portal or sso).
+
+| Variable (or flag) | Default | |
+|---|---|---|
+| `VIEWSPACE_OPENBAO_LISTEN` (`-listen`) | `127.0.0.1:8290` | where it serves; keep it on loopback, or a network only Caddy reaches |
+| `VIEWSPACE_OPENBAO_ADDR` (`-addr`) | `http://127.0.0.1:8200` | OpenBao |
+| `VIEWSPACE_OPENBAO_MOUNT` (`-mount`) | `secret` | the KV v2 mount |
+| `VIEWSPACE_OPENBAO_ROLE_ID` | required | the AppRole's role id |
+| `VIEWSPACE_OPENBAO_SECRET_ID` or `_SECRET_ID_FILE` | one required | the AppRole's secret id, or a file holding it (read at each login; a secret: environment or file only) |
+| `VIEWSPACE_OPENBAO_CACHE` (`-cache`) | `30s` | how long an answer, a miss too, is kept; `0` for none |
+
+It logs in with the AppRole (`POST /v1/auth/approle/login`) and again when two thirds of the token's lease have passed
+(or OpenBao refuses the token), so the secret id must be usable more than once (`secret_id_num_uses=0`) or the file
+replaced before then. Its policy needs only:
+
+```hcl
+path "secret/data/viewspace/*" { capabilities = ["read"] }
+```
+
+`VIEWSPACE_OPENBAO_ADDR` may be `https`; it serves plain HTTP itself.
+
 ### Caddy with the plugins
 
 `portal`, `sso` and files (below) need Caddy with caddy-security and caddy-webdav, built by `caddy/Containerfile`

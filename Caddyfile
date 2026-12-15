@@ -164,6 +164,7 @@
 }
 # endpoint: a GET to VIEWSPACE_CREDENTIALS_URL with X-Viewspace-User (the signed-in user, portal or sso) and
 # X-Viewspace-App; it answers 2xx, with the credential in X-Viewspace-Login or without one (the web UI's own sign-in).
+# cmd/viewspace-openbao answers it from OpenBao: VIEWSPACE_CREDENTIALS_URL=127.0.0.1:8290 (README).
 # Caddy deletes any X-Viewspace-Login a browser sends before it copies the answer's (forward_auth's copy_headers), and
 # the request's cookies and Authorization do not go to the endpoint.
 (credentials_endpoint) {
