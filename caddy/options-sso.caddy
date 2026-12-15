@@ -37,7 +37,8 @@ security {
 		}
 	}
 	authorization policy viewspace {
-		set auth url /auth/
+		# the desktop's, also for the web UIs' origins (Caddyfile, app_signin_*)
+		set auth url http://127.0.0.1:{$VIEWSPACE_PORT:8100}/auth/
 		crypto key verify {env.VIEWSPACE_TOKEN_SECRET}
 		allow roles authp/admin authp/user
 	}

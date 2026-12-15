@@ -20,27 +20,25 @@ graphboard's and Morphogen's views. What a host must do: `docs/mcp-apps-host-not
 Behind Caddy (`Caddyfile`; the variables it reads are at its top):
 
 ```sh
+go run ./cmd/viewspace-fixture -listen 127.0.0.1:8102 &         # a test MCP server with one ui:// view
 mkdir -p gen && cp web/config.json web/servers.json gen/ && echo '[]' > gen/apps.json
 echo 'import mcp fixture 127.0.0.1:8102' > gen/servers.caddy     # one line per MCP server
 : > gen/apps.caddy                                            # one line per web UI it serves (may be empty)
-VIEWSPACE_WEB=$PWD/web VIEWSPACE_GEN=$PWD/gen caddy run --config Caddyfile   # :8100, the sandbox origin :8101
+VIEWSPACE_SIGNIN=off VIEWSPACE_WEB=$PWD/web VIEWSPACE_GEN=$PWD/gen VIEWSPACE_CADDY=$PWD/caddy \
+  caddy run --config Caddyfile                                # :8100, the sandbox origin :8101
+# open http://127.0.0.1:8100/ and click "Fixture echo"
 ```
 
-For development, without Caddy (standard-library Python):
+Or Caddy's image instead of a `caddy` binary (`--network host`, so it reaches the fixture on loopback):
 
 ```sh
-$PY dev/fixture_server.py --port 8102 &          # PY: any Python with mcp 2.x; one MCP server with one ui:// view
-python3 dev/serve.py --server fixture=8102       # the desktop on :8080, the sandbox origin on :8081
-# open http://localhost:8080/ and click "Fixture echo"
+podman run --rm --network host -e VIEWSPACE_SIGNIN=off -v $PWD/Caddyfile:/etc/caddy/Caddyfile:ro \
+  -v $PWD/web:/srv/web:ro -v $PWD/gen:/srv/gen:ro -v $PWD/caddy:/srv/caddy:ro docker.io/library/caddy:2.11.7-alpine
 ```
-
-`serve.py` serves `web/`, proxies `/mcp/<name>/` to `127.0.0.1:<port>/` (streaming SSE), and serves the sandbox proxy on
-a second port, which is a second origin. `--app NAME=URL` adds a web UI; `--root DIR` sets `agentRoot`. Without
-`--server`, `web/servers.json` is used as it is.
 
 ## What a composition gives it
 
-Caddy serves these four from `VIEWSPACE_GEN` (the committed `web/` copies only serve `dev/serve.py`):
+Caddy serves these four from `VIEWSPACE_GEN` (the committed `web/` copies are for development, above):
 
 - `config.json`: `sandboxOrigin` (**required for views to show**: an origin other than the page's; the spec says a web
   host must run views behind a sandbox proxy on another origin), and optionally `title` (the desktop's name, default
@@ -74,22 +72,82 @@ part in the desktop's site is the snippet `signin_MODE` in the `Caddyfile`. Anot
 who may sign in is the provider's to decide, and the redirect URI to register with it is
 `http://127.0.0.1:VIEWSPACE_PORT/auth/oauth2/sso/authorization-code-callback`.
 
-How the web UIs get the user's sign-in (`password`; in `portal` and `sso`, steps 1 and 2 are the sign-in page and
-the page's first load, and a user's name is their email, `owner@localhost` for the local user):
+How the web UIs get the user's sign-in:
 
-1. A user opens `/_signin` on the desktop's origin and gives a name and password (the browser's own prompt, checked
-   against the bcrypt hashes in `VIEWSPACE_ACCOUNTS`).
-2. The browser is given that user's key (`VIEWSPACE_KEYS`): random, made by whoever runs Caddy (best, at each start),
-   known only to this server, in the cookie `viewspace_key` (HttpOnly: no page script reads it; SameSite=Strict: no
-   other site's request carries it). Cookies are per host, not per port, so the web UIs' origins get it too; a program
-   on the host never has it.
-3. A request to a web UI (`import app`) carrying a key gets that user's credential for it (`VIEWSPACE_LOGINS`,
-   `KEY/APP "CREDENTIAL"`, the whole `Authorization` value: `Basic ...`, `Bearer ...`) and loses the cookie; one
-   without gets the web UI's own sign-in.
+1. `password`: a user opens `/_signin` on the desktop's origin and gives a name and password (the browser's own
+   prompt, checked against the bcrypt hashes in `VIEWSPACE_ACCOUNTS`). The browser is given that user's key
+   (`VIEWSPACE_KEYS`, lines `NAME KEY`): random, made by whoever runs Caddy (best, at each start), known only to this
+   server, in the cookie `viewspace_key` (HttpOnly: no page script reads it; SameSite=Strict: no other site's request
+   carries it). Cookies are per host, not per port, so the web UIs' origins get it too; a program on the host never
+   has it.
+2. `portal` and `sso`: the session is the sign-in, and a user is known by name (their email, `owner@localhost` for the
+   local user), so there are no keys and no `viewspace_key` cookie. A web UI needs the session, as the desktop does:
+   without one it sends the browser to the desktop's sign-in page.
+3. A request to a web UI (`import app`) from a known user gets that user's credential for it (`VIEWSPACE_LOGINS`, the
+   whole `Authorization` value: `Basic ...`, `Bearer ...`), and loses the desktop's cookies; one from no one known, or
+   for whom there is none, gets the web UI's own sign-in. A `VIEWSPACE_LOGINS` line is `KEY/APP "CREDENTIAL"` under
+   `password` and `USER/APP "CREDENTIAL"` under `portal` and `sso` (`owner@localhost/grafana "Basic ..."`).
 
 Give the secrets by environment, never in a file. What one browser on a host may still do: every web page served from
 `127.0.0.1` sees the cookie, whatever its port; a web UI of its own host name (`NAME.localhost`) would not.
-`dev/serve.py` has no sign-in.
+
+### Where a web UI's credential comes from
+
+`VIEWSPACE_CREDENTIALS` chooses what answers one question: user U opens web UI A, what goes in its `Authorization`?
+
+| `VIEWSPACE_CREDENTIALS` | What answers | Another service |
+|---|---|---|
+| `map` (default) | this Caddy, from `VIEWSPACE_LOGINS` (above), by the user's key (`password`) or name (`portal`, `sso`) | none |
+| `endpoint` | a credential store at `VIEWSPACE_CREDENTIALS_URL` (`HOST:PORT`), asked at each request; `portal` and `sso` only | the store |
+
+The endpoint's contract: Caddy sends `GET /credential` with `X-Viewspace-User` (the signed-in user's name) and
+`X-Viewspace-App` (A), and none of the request's cookies or `Authorization`; the store answers 2xx, with the whole
+`Authorization` value in `X-Viewspace-Login`, or without it for the web UI's own sign-in. Any other status is the
+browser's answer (Caddy's `forward_auth`). Caddy drops an `X-Viewspace-Login` the browser sends, and the store should
+answer only Caddy (on the host, or a network only Caddy reaches). Each is the snippet `credentials_NAME` in the
+`Caddyfile`; another store (a secrets manager, a vault) is a program answering the contract, or another snippet.
+
+#### A credential store: OpenBao
+
+`cmd/viewspace-openbao/` is a program (Go, standard library only) that answers the endpoint's contract from OpenBao
+(written against v2.7.3). For user U and web UI A it reads the KV v2 secret `viewspace/U/A` in the mount `secret` and
+returns its field `authorization`, the whole `Authorization` value, as `X-Viewspace-Login`: no such secret, or no field,
+is 204 (the web UI's own sign-in); OpenBao not answering is 502; a user or app name with a character outside
+`A-Za-z0-9@._+-` is 400, so no name reaches another path.
+
+```sh
+go run ./cmd/viewspace-openbao            # or go build, and run the binary
+bao kv put -mount=secret viewspace/owner@localhost/grafana authorization="Basic ..."
+```
+
+Caddy is told with `VIEWSPACE_CREDENTIALS=endpoint VIEWSPACE_CREDENTIALS_URL=127.0.0.1:8290` (portal or sso).
+
+| Variable (or flag) | Default | |
+|---|---|---|
+| `VIEWSPACE_OPENBAO_LISTEN` (`-listen`) | `127.0.0.1:8290` | where it serves; keep it on loopback, or a network only Caddy reaches |
+| `VIEWSPACE_OPENBAO_ADDR` (`-addr`) | `http://127.0.0.1:8200` | OpenBao |
+| `VIEWSPACE_OPENBAO_MOUNT` (`-mount`) | `secret` | the KV v2 mount |
+| `VIEWSPACE_OPENBAO_ROLE_ID` | required | the AppRole's role id |
+| `VIEWSPACE_OPENBAO_SECRET_ID` or `_SECRET_ID_FILE` | one required | the AppRole's secret id, or a file holding it (read at each login; a secret: environment or file only) |
+| `VIEWSPACE_OPENBAO_CACHE` (`-cache`) | `30s` | how long an answer, a miss too, is kept; `0` for none |
+
+It logs in with the AppRole (`POST /v1/auth/approle/login`) and again when two thirds of the token's lease have passed
+(or OpenBao refuses the token), so the secret id must be usable more than once (`secret_id_num_uses=0`) or the file
+replaced before then. Its policy needs only:
+
+```hcl
+path "secret/data/viewspace/*" { capabilities = ["read"] }
+```
+
+`VIEWSPACE_OPENBAO_ADDR` may be `https`; it serves plain HTTP itself.
+
+A web UI that signs in with OpenID Connect itself (Grafana, Gitea, Forgejo, ...) needs no stored credential: the
+desktop's sign-in can be its login provider through Dex's [authproxy connector](https://dexidp.io/docs/connectors/authproxy/),
+which takes the user from a header set by the proxy in front of Dex. Caddy already does what that connector asks of the
+proxy: it signs the user in, passes their name (an email, which the apps' accounts are made from, so it stays stable)
+and strips the header a client sends. Dex would be one more route under `authorize`, on its callback path. Not built: it
+waits for the first such web UI. Dex is then downstream of the portal, so the same Dex cannot also be the `sso` provider
+(each would send the browser to the other); the connector is experimental in Dex and has no refresh tokens.
 
 ### Caddy with the plugins
 
@@ -111,8 +169,8 @@ float, be dragged, and fill the tab bar when alone. The drawer also shows what t
 ## Layout of `web/`
 
 - `index.html`, `app.js`, `style.css`, `favicon.svg`: the page. No inline script or style; its CSP is `script-src 'self'; style-src 'self'`
-  (`serve.py` sends it; so does Caddy), with `frame-src` naming the sandbox origin.
-- `servers.json`, `config.json`: the development copies (above). `serve.py` fills in `sandboxOrigin` when empty; Caddy serves `sandbox.html`,
+  (Caddy sends it), with `frame-src` naming the sandbox origin.
+- `servers.json`, `config.json`: the development copies (above; `sandboxOrigin` is the Caddyfile's default sandbox port). Caddy serves `sandbox.html`,
   `sandbox.js`, `sandbox.css` and `js/bridge-core.js` on that origin (and nothing the page's origin holds), with no
   restrictive script CSP on `sandbox.html` (the inner frame inherits it; the per-view CSP is a `<meta>`).
 - `js/mcp-client.js`: the browser MCP client (initialize with the `io.modelcontextprotocol/ui` extension, session id,
@@ -166,24 +224,28 @@ otherwise the saved one is dropped and the page starts with no windows. An agent
 
 ## How an MCP server exposes a view
 
-In the server (Python, `mcp.server.apps`): `Apps().tool(resource_uri="ui://<server>/<view>.html", ...)`
-for tools the view belongs to (`visibility=["app"]` for tools only the view may call), `apps.add_html_resource(uri, html,
-name=..., title=..., csp=ResourceCsp(...))`, and `MCPServer(..., extensions=[apps])`. See `dev/fixture_server.py`.
+A tool names its view in `_meta.ui.resourceUri` (`"ui://<server>/<view>.html"`) and who may call it in
+`_meta.ui.visibility` (`["app"]` for tools only the view may call); the view is a resource of MIME type
+`text/html;profile=mcp-app` (`_meta.ui.csp` for the origins it may reach); the server lists `io.modelcontextprotocol/ui`
+under its capabilities' `extensions`. See `cmd/viewspace-fixture` (Go, the official MCP SDK); in Python, `mcp.server.apps`
+does the same (`Apps().tool(resource_uri=...)`, `apps.add_html_resource(...)`).
 The view is an HTML page speaking JSON-RPC to `window.parent` (`ui/initialize`, then `ui/notifications/initialized`).
 
 ## Tests
 
 `go test ./...`: the vendored files' hashes and licences, the committed JSON, no inline script or style in the pages,
-only local modules, the Caddyfile and `dev/serve.py` sending the same policy and sandbox files, each sign-in and
+only local modules, the Caddyfile's page policy and sandbox files, each sign-in and
 files mode having its parts, and `web/` embedded
 (`viewspace.go`); then `test/bridge.test.mjs` in node (the bridge's decisions, CSP building, the MCP client; skipped
-without node) and, with `VIEWSPACE_MCP_PYTHON` set to a Python with `mcp` 2.x, the fixture server in process
-(`dev/check_fixture.py`).
+without node); the fixture server over Streamable HTTP (`cmd/viewspace-fixture`); the OpenBao adapter
+(`cmd/viewspace-openbao`).
 
 ## Next
 
 Viewspace's own MCP endpoint, so agents work with the desktop as people do: its windows and layout, its server, the
 parts' settings (each part's settings stay in its own view; the desktop may answer some of their events with its own UI).
 Likely a small Go program (`cmd/`) that serves MCP over Streamable HTTP, proxied by Caddy like any other server
-(`import mcp viewspace ...`), so Caddy stays its stock image; a Caddy module is the other way. Layouts (tiling, floating,
-phone) as a person's choice: Dockview has all three.
+(`import mcp viewspace ...`), so it needs no Caddy module. A phone layout, as a person's choice beside the desktop's
+floating and docked windows.
+
+Further directions, none built yet, each with the need that would start it: `docs/directions.md`.
