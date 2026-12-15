@@ -7,6 +7,12 @@
 #   VIEWSPACE_GEN {/srv/gen}   the composition's files: config.json, servers.json, apps.json (README) and servers.caddy,
 #                              one line per MCP server, `import mcp NAME HOST:PORT` (may be empty)
 #   VIEWSPACE_FRAME_SRC        the web UIs' origins (apps.json), space-separated, for the page's frame-src
+#                              (and apps.caddy, one line per web UI this Caddy serves, `import app NAME PORT HOST:PORT`;
+#                              may be empty)
+#   Signing in (README, "Signing in"; each may be empty, which turns it off; secrets: give them by environment only):
+#   VIEWSPACE_ACCOUNTS         lines `NAME BCRYPT-HASH`, the desktop's users (`caddy hash-password`)
+#   VIEWSPACE_KEYS             lines `NAME KEY`: each user's key, random, known only to this server
+#   VIEWSPACE_LOGINS           lines `KEY/APP "CREDENTIAL"`: the Authorization a user's requests to a web UI carry
 {
 	admin off
 	auto_https off
@@ -26,6 +32,41 @@
 	}
 }
 
+# A web UI behind this Caddy, on its own origin 127.0.0.1:PORT (`import app NAME PORT HOST:PORT`, apps.caddy):
+#  - framed by the desktop's page only: its X-Frame-Options goes; frame-ancestors, the desktop's origin, is added and
+#    replaces any it sends (the rest of its Content-Security-Policy stays);
+#  - a request carrying a signed-in user's key (the viewspace_key cookie) gets that user's credential for it
+#    (VIEWSPACE_LOGINS) as its Authorization; one without gets the web UI's own sign-in. The cookie never reaches it.
+(app_upstream) {
+	header_up Cookie "viewspace_key=[^;]*;? ?" ""
+	header_down -X-Frame-Options
+	header_down +Content-Security-Policy "frame-ancestors http://127.0.0.1:{$VIEWSPACE_PORT:8100}"
+	header_down Content-Security-Policy "frame-ancestors [^;]*" "frame-ancestors http://127.0.0.1:{$VIEWSPACE_PORT:8100}"
+}
+(app) {
+	http://:{args[1]} {
+		bind 127.0.0.1
+		map {cookie.viewspace_key}/{args[0]} {viewspace_login} {
+			{$VIEWSPACE_LOGINS}
+			default none
+		}
+		@signed_in not vars {viewspace_login} none
+		handle @signed_in {
+			reverse_proxy {args[2]} {
+				header_up Authorization {viewspace_login}
+				import app_upstream
+			}
+		}
+		handle {
+			reverse_proxy {args[2]} {
+				import app_upstream
+			}
+		}
+	}
+}
+
+import {$VIEWSPACE_GEN:/srv/gen}/apps.caddy
+
 http://:{$VIEWSPACE_PORT:8100} {
 	bind 127.0.0.1
 
@@ -40,6 +81,23 @@ http://:{$VIEWSPACE_PORT:8100} {
 	}
 
 	import {$VIEWSPACE_GEN:/srv/gen}/servers.caddy
+
+	# Signing in: once per user, the browser's own prompt; the browser then holds the user's key in a cookie that no
+	# script reads (HttpOnly) and no other site's request carries (SameSite=Strict); cookies are per host, not per
+	# port, so the web UIs' origins (127.0.0.1:PORT) get it too.
+	map {http.auth.user.id} {viewspace_key} {
+		{$VIEWSPACE_KEYS}
+		default none
+	}
+	handle /_signin {
+		route {
+			basic_auth {
+				{$VIEWSPACE_ACCOUNTS}
+			}
+			header Set-Cookie "viewspace_key={viewspace_key}; Path=/; HttpOnly; SameSite=Strict"
+			redir * / 303
+		}
+	}
 
 	@generated path /config.json /servers.json /apps.json
 	handle @generated {
