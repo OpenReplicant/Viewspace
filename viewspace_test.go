@@ -2,9 +2,8 @@ package viewspace
 
 // The page's static checks, offline: vendored files match their README hashes and licences, the committed JSON files
 // parse, the pages have no inline script or style (their CSP is `script-src 'self'; style-src 'self'`), every page
-// script is a same-origin file, the Caddyfile and dev/serve.py agree on the policy and the sandbox's files; then the
-// bridge's node test (skipped without node) and the fixture server in process (VIEWSPACE_MCP_PYTHON, a Python with
-// mcp 2.x; skipped without it).
+// script is a same-origin file, the Caddyfile sends the page's policy and serves the sandbox's files; then the
+// bridge's node test (skipped without node). The fixture server's test is in cmd/viewspace-fixture.
 
 import (
 	"crypto/sha256"
@@ -139,21 +138,18 @@ func TestScriptsLoadOnlyLocalModules(t *testing.T) {
 	}
 }
 
-// The Caddyfile and dev/serve.py serve the same page the same way.
-func TestCaddyAndTheDevServerAgree(t *testing.T) {
-	caddy, dev := read(t, "Caddyfile"), read(t, "dev/serve.py")
-	// the policy, in the pieces dev/serve.py writes it in (its frame-src is filled in per request)
+// The Caddyfile sends the page's policy and serves exactly the sandbox's files on the sandbox origin.
+func TestCaddyServesThePageAndSandbox(t *testing.T) {
+	caddy := read(t, "Caddyfile")
 	policy := []string{"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; ",
 		"frame-src ", "; object-src 'none'; base-uri 'none'; form-action 'none'"}
-	for name, s := range map[string]string{"Caddyfile": caddy, "dev/serve.py": dev} {
-		for _, piece := range policy {
-			if !strings.Contains(s, piece) {
-				t.Errorf("%s does not send the page's policy: no %q", name, piece)
-			}
+	for _, piece := range policy {
+		if !strings.Contains(caddy, piece) {
+			t.Errorf("Caddyfile does not send the page's policy: no %q", piece)
 		}
-		if strings.Contains(s, "unsafe-eval") {
-			t.Errorf("%s allows unsafe-eval", name)
-		}
+	}
+	if strings.Contains(caddy, "unsafe-eval") {
+		t.Error("Caddyfile allows unsafe-eval")
 	}
 	m := regexp.MustCompile(`@proxy path ([^\n]+)`).FindStringSubmatch(caddy)
 	if m == nil {
@@ -163,12 +159,7 @@ func TestCaddyAndTheDevServerAgree(t *testing.T) {
 	for _, p := range strings.Fields(m[1]) {
 		got = append(got, strings.TrimPrefix(p, "/"))
 	}
-	for _, f := range SandboxFiles {
-		want = append(want, f)
-		if !strings.Contains(dev, `"/`+f+`"`) {
-			t.Errorf("dev/serve.py's sandbox does not serve %s", f)
-		}
-	}
+	want = append(want, SandboxFiles...)
 	slices.Sort(got)
 	slices.Sort(want)
 	if !slices.Equal(got, want) {
@@ -191,17 +182,6 @@ func TestBridge(t *testing.T) {
 	}
 	out, err := exec.Command(node, "test/bridge.test.mjs").CombinedOutput()
 	if err != nil {
-		t.Fatalf("%v\n%s", err, out)
-	}
-}
-
-func TestFixtureServer(t *testing.T) {
-	py := os.Getenv("VIEWSPACE_MCP_PYTHON")
-	if py == "" {
-		t.Skip("set VIEWSPACE_MCP_PYTHON to a Python with mcp 2.x")
-	}
-	out, err := exec.Command(py, "-I", "dev/check_fixture.py").CombinedOutput()
-	if err != nil || !strings.Contains(string(out), "fixture: ok") {
 		t.Fatalf("%v\n%s", err, out)
 	}
 }

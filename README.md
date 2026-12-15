@@ -20,27 +20,25 @@ graphboard's and Morphogen's views. What a host must do: `docs/mcp-apps-host-not
 Behind Caddy (`Caddyfile`; the variables it reads are at its top):
 
 ```sh
+go run ./cmd/viewspace-fixture -listen 127.0.0.1:8102 &         # a test MCP server with one ui:// view
 mkdir -p gen && cp web/config.json web/servers.json gen/ && echo '[]' > gen/apps.json
 echo 'import mcp fixture 127.0.0.1:8102' > gen/servers.caddy     # one line per MCP server
 : > gen/apps.caddy                                            # one line per web UI it serves (may be empty)
-VIEWSPACE_WEB=$PWD/web VIEWSPACE_GEN=$PWD/gen caddy run --config Caddyfile   # :8100, the sandbox origin :8101
+VIEWSPACE_SIGNIN=off VIEWSPACE_WEB=$PWD/web VIEWSPACE_GEN=$PWD/gen VIEWSPACE_CADDY=$PWD/caddy \
+  caddy run --config Caddyfile                                # :8100, the sandbox origin :8101
+# open http://127.0.0.1:8100/ and click "Fixture echo"
 ```
 
-For development, without Caddy (standard-library Python):
+Or Caddy's image instead of a `caddy` binary (`--network host`, so it reaches the fixture on loopback):
 
 ```sh
-$PY dev/fixture_server.py --port 8102 &          # PY: any Python with mcp 2.x; one MCP server with one ui:// view
-python3 dev/serve.py --server fixture=8102       # the desktop on :8080, the sandbox origin on :8081
-# open http://localhost:8080/ and click "Fixture echo"
+podman run --rm --network host -e VIEWSPACE_SIGNIN=off -v $PWD/Caddyfile:/etc/caddy/Caddyfile:ro \
+  -v $PWD/web:/srv/web:ro -v $PWD/gen:/srv/gen:ro -v $PWD/caddy:/srv/caddy:ro docker.io/library/caddy:2.11.7-alpine
 ```
-
-`serve.py` serves `web/`, proxies `/mcp/<name>/` to `127.0.0.1:<port>/` (streaming SSE), and serves the sandbox proxy on
-a second port, which is a second origin. `--app NAME=URL` adds a web UI; `--root DIR` sets `agentRoot`. Without
-`--server`, `web/servers.json` is used as it is.
 
 ## What a composition gives it
 
-Caddy serves these four from `VIEWSPACE_GEN` (the committed `web/` copies only serve `dev/serve.py`):
+Caddy serves these four from `VIEWSPACE_GEN` (the committed `web/` copies are for development, above):
 
 - `config.json`: `sandboxOrigin` (**required for views to show**: an origin other than the page's; the spec says a web
   host must run views behind a sandbox proxy on another origin), and optionally `title` (the desktop's name, default
@@ -92,7 +90,6 @@ How the web UIs get the user's sign-in:
 
 Give the secrets by environment, never in a file. What one browser on a host may still do: every web page served from
 `127.0.0.1` sees the cookie, whatever its port; a web UI of its own host name (`NAME.localhost`) would not.
-`dev/serve.py` has no sign-in.
 
 ### Where a web UI's credential comes from
 
@@ -172,8 +169,8 @@ float, be dragged, and fill the tab bar when alone. The drawer also shows what t
 ## Layout of `web/`
 
 - `index.html`, `app.js`, `style.css`, `favicon.svg`: the page. No inline script or style; its CSP is `script-src 'self'; style-src 'self'`
-  (`serve.py` sends it; so does Caddy), with `frame-src` naming the sandbox origin.
-- `servers.json`, `config.json`: the development copies (above). `serve.py` fills in `sandboxOrigin` when empty; Caddy serves `sandbox.html`,
+  (Caddy sends it), with `frame-src` naming the sandbox origin.
+- `servers.json`, `config.json`: the development copies (above; `sandboxOrigin` is the Caddyfile's default sandbox port). Caddy serves `sandbox.html`,
   `sandbox.js`, `sandbox.css` and `js/bridge-core.js` on that origin (and nothing the page's origin holds), with no
   restrictive script CSP on `sandbox.html` (the inner frame inherits it; the per-view CSP is a `<meta>`).
 - `js/mcp-client.js`: the browser MCP client (initialize with the `io.modelcontextprotocol/ui` extension, session id,
@@ -227,19 +224,21 @@ otherwise the saved one is dropped and the page starts with no windows. An agent
 
 ## How an MCP server exposes a view
 
-In the server (Python, `mcp.server.apps`): `Apps().tool(resource_uri="ui://<server>/<view>.html", ...)`
-for tools the view belongs to (`visibility=["app"]` for tools only the view may call), `apps.add_html_resource(uri, html,
-name=..., title=..., csp=ResourceCsp(...))`, and `MCPServer(..., extensions=[apps])`. See `dev/fixture_server.py`.
+A tool names its view in `_meta.ui.resourceUri` (`"ui://<server>/<view>.html"`) and who may call it in
+`_meta.ui.visibility` (`["app"]` for tools only the view may call); the view is a resource of MIME type
+`text/html;profile=mcp-app` (`_meta.ui.csp` for the origins it may reach); the server lists `io.modelcontextprotocol/ui`
+under its capabilities' `extensions`. See `cmd/viewspace-fixture` (Go, the official MCP SDK); in Python, `mcp.server.apps`
+does the same (`Apps().tool(resource_uri=...)`, `apps.add_html_resource(...)`).
 The view is an HTML page speaking JSON-RPC to `window.parent` (`ui/initialize`, then `ui/notifications/initialized`).
 
 ## Tests
 
 `go test ./...`: the vendored files' hashes and licences, the committed JSON, no inline script or style in the pages,
-only local modules, the Caddyfile and `dev/serve.py` sending the same policy and sandbox files, each sign-in and
+only local modules, the Caddyfile's page policy and sandbox files, each sign-in and
 files mode having its parts, and `web/` embedded
 (`viewspace.go`); then `test/bridge.test.mjs` in node (the bridge's decisions, CSP building, the MCP client; skipped
-without node) and, with `VIEWSPACE_MCP_PYTHON` set to a Python with `mcp` 2.x, the fixture server in process
-(`dev/check_fixture.py`).
+without node); the fixture server over Streamable HTTP (`cmd/viewspace-fixture`); the OpenBao adapter
+(`cmd/viewspace-openbao`).
 
 ## Next
 
@@ -248,3 +247,5 @@ parts' settings (each part's settings stay in its own view; the desktop may answ
 Likely a small Go program (`cmd/`) that serves MCP over Streamable HTTP, proxied by Caddy like any other server
 (`import mcp viewspace ...`), so it needs no Caddy module. A phone layout, as a person's choice beside the desktop's
 floating and docked windows.
+
+Further directions, none built yet, each with the need that would start it: `docs/directions.md`.

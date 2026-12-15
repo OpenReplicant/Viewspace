@@ -14,5 +14,5 @@ var embedded embed.FS
 // Web is the page: web/ with that prefix removed (index.html at its root).
 var Web, _ = fs.Sub(embedded, "web")
 
-// SandboxFiles are the only files the sandbox origin serves (Caddyfile; dev/serve.py).
+// SandboxFiles are the only files the sandbox origin serves (Caddyfile).
 var SandboxFiles = []string{"sandbox.html", "sandbox.js", "sandbox.css", "js/bridge-core.js"}

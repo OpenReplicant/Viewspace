@@ -211,7 +211,7 @@ http://:{$VIEWSPACE_PORT:8100} {
 	bind 127.0.0.1
 
 	# What web/ needs and nothing more: no inline script or style, frames only from the sandbox origin (the servers'
-	# views) and from the web UIs it opens as windows. Same as dev/serve.py's. Not on the sign-in pages (/auth/, portal
+	# views) and from the web UIs it opens as windows. Not on the sign-in pages (/auth/, portal
 	# and sso), which are caddy-security's own and post a form.
 	@desktop_page not path /auth /auth/*
 	header @desktop_page Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-src http://127.0.0.1:{$VIEWSPACE_SANDBOX_PORT:8101} {$VIEWSPACE_FRAME_SRC}; object-src 'none'; base-uri 'none'; form-action 'none'"
