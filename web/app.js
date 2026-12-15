@@ -1,9 +1,10 @@
 // Viewspace: a desktop that opens two kinds of window. An MCP server's view: a ui:// resource of the server, shown as an
 // MCP Apps host shows one. A web UI: an existing program's own page on its own origin (apps.json), shown in a frame as
-// it is. Home shows one card per part with its
-// windows; a window opens docked in the workspace (Dockview), the first filling it, the second split beside it,
-// later ones as tabs (Settings may change that, and the rest of settings.js). Floating stays available through
-// Dockview's own controls unless Settings turns it off. The layout is Dockview's JSON, kept in localStorage and
+// it is. Home is the desktop under the windows: one card per part with its windows. A window opens floating over it
+// (Dockview's floating groups, cascading; Settings may dock new ones instead, and the rest of settings.js), with a
+// title bar to move it and buttons to minimise it, dock it (maximise) and close it; a docked window has a button to
+// float it again. The taskbar at the bottom lists the open windows, and its Start menu every window and the desktop.
+// The layout is Dockview's JSON, kept in localStorage and
 // readable/settable as window.desktop.layout (an agent may propose one); the Developer drawer shows it, the servers
 // and the bridge's log. Alpine's CSP build, no inline script or style.
 // Ported in spirit from the Knowledge Kernel's desktop shell (Apache-2.0).
@@ -15,7 +16,7 @@ import { createDockview, themeDark, themeLight } from './vendor/dockview-core-8.
 import { McpClient, APP_MIME } from './js/mcp-client.js';
 import { ViewHost } from './js/bridge.js';
 import { viewUri, uiMeta, cleanOrigin, isObj, styleVariables } from './js/bridge-core.js';
-import { LAYOUT_KEY, MIN_SIZE, layoutProblems, placeNewView } from './js/layout.js';
+import { LAYOUT_KEY, MIN_SIZE, layoutProblems, placeNewView, floatBounds } from './js/layout.js';
 import { SETTINGS_KEY, SETTINGS, cleanSettings, resolveTheme, dockOptions } from './js/settings.js';
 
 // The words come from the composition, not from here: servers.json gives each server's title, about and viewTitles,
@@ -253,14 +254,128 @@ function applyLayout(json) {
       dock.fromJSON(json);
       for (const g of groups()) {
         if (g.location === 'popout') problems.push('popout windows are not restored');
-        // 0 means not laid out yet (the page is still hidden): the JSON check above covers that case
-        else if ((g.width > 0 && g.width < MIN_SIZE.width) || (g.height > 0 && g.height < MIN_SIZE.height)) problems.push(`a ${g.location} group of ${g.width}x${g.height} is too small`);
+        // 0 means not laid out yet (the page is still hidden), and a floating group is not laid out until later
+        // (Dockview gives it 100x0 here): the JSON check above covers both
+        else if (g.location === 'grid' && ((g.width > 0 && g.width < MIN_SIZE.width) || (g.height > 0 && g.height < MIN_SIZE.height))) problems.push(`a ${g.location} group of ${g.width}x${g.height} is too small`);
       }
     } catch (e) { problems.push(e.message); }
     if (problems.length) dock.clear();
     restoring = false;
   }
   return problems;
+}
+
+// Window chrome. Dockview gives a floating group a title bar to drag it by (.dv-floating-titlebar) and nothing in it;
+// the desktop puts the window's title and three buttons there. Minimised windows are hidden here, not in Dockview
+// (it does not hide a floating group), so a restored layout shows them all.
+const minimised = new Set();   // group ids
+let dockedHidden = false;       // the docked windows minimised, all together (they tile one area)
+const isGrid = g => g.api.location.type === 'grid';
+const isMinimised = g => (isGrid(g) ? dockedHidden : minimised.has(g.id));
+const NS = 'http://www.w3.org/2000/svg';
+const ICONS = { minimise: 'M2 8.5h7', maximise: 'M2 2h7v7H2z', restore: 'M2 4h5v5H2zM4 4V2h5v5H7', dock: 'M1.5 2h8v7h-8zM5.5 2v7', float: 'M2 4h5v5H2zM4 4V2h5v5H7', close: 'M2 2l7 7M9 2l-7 7' };
+function icon(name) {
+  const svg = document.createElementNS(NS, 'svg');
+  svg.setAttribute('width', '11'); svg.setAttribute('height', '11'); svg.setAttribute('viewBox', '0 0 11 11'); svg.setAttribute('aria-hidden', 'true');
+  const d = document.createElementNS(NS, 'path');
+  d.setAttribute('d', ICONS[name]); d.setAttribute('stroke', 'currentColor'); d.setAttribute('stroke-width', '1.3'); d.setAttribute('fill', 'none');
+  svg.append(d); return svg;
+}
+function winButton(name, label, onClick) {
+  const b = Object.assign(document.createElement('button'), { type: 'button', className: `win-btn win-${name}`, title: label });
+  b.setAttribute('aria-label', label); b.append(icon(name));
+  b.addEventListener('pointerdown', e => e.stopPropagation());   // a press on a button does not start a drag
+  b.addEventListener('click', e => { e.stopPropagation(); onClick(); });
+  return b;
+}
+const workArea = () => { const el = document.getElementById('dock'); return { width: el.clientWidth, height: el.clientHeight }; };
+const floatingGroups = () => dock.groups.filter(g => g.api.location.type === 'floating');
+const frameOf = g => g.element.closest('.dv-resize-container');
+function minimise(g) { if (isGrid(g)) dockedHidden = true; else minimised.add(g.id); decorate(); }
+function restore(g) { if (isGrid(g)) dockedHidden = false; else minimised.delete(g.id); decorate(); }
+// Maximise a floating window to fill the work area, on top of the others (a docked window stays under the floating
+// ones, so docking is not maximising); again, to put it back where it was.
+const beforeMax = new Map();   // group id -> bounds before it was maximised
+let saveLayout = () => {};
+function isMaximised(frame) {
+  const a = workArea();
+  return !!frame && frame.offsetLeft <= 0 && frame.offsetTop <= 0 && frame.offsetWidth >= a.width && frame.offsetHeight >= a.height;
+}
+function toggleMaximise(g) {
+  // Dockview's API moves a floating group only by dragging; its component's floating groups (8.6.2) can be placed
+  const fg = (dock.component?.floatingGroups || []).find(x => x.group === g), frame = frameOf(g);
+  if (!fg || !frame) return;
+  if (isMaximised(frame)) {
+    const b = beforeMax.get(g.id) || floatBounds(floatingGroups().length, workArea());
+    fg.overlay.setBounds({ left: b.position.left, top: b.position.top, width: b.width, height: b.height });
+    beforeMax.delete(g.id);
+  } else {
+    beforeMax.set(g.id, { position: { left: frame.offsetLeft, top: frame.offsetTop }, width: frame.offsetWidth, height: frame.offsetHeight });
+    const a = workArea();
+    fg.overlay.setBounds({ left: 0, top: 0, width: a.width, height: a.height });
+  }
+  g.api.setActive();
+  decorate(); saveLayout();
+}
+// Dock a floating window among the docked ones, under the floating windows (a window of several views can also be
+// dragged by its tab strip to an edge; a window of one has no tab strip, so its title bar has this button).
+function dockGroup(g) {
+  minimised.delete(g.id); beforeMax.delete(g.id);
+  const grid = dock.groups.find(x => x !== g && x.api.location.type === 'grid');
+  g.api.moveTo(grid ? { group: grid, position: 'center' } : {});
+}
+function floatGroup(g) { dock.addFloatingGroup(g, floatBounds(floatingGroups().length, workArea())); }
+function closeGroup(g) { minimised.delete(g.id); for (const p of [...g.panels]) p.api.close(); }
+// Put the title and buttons in each floating window's title bar, mark windows of one view (their tab strip is
+// hidden: the title bar says it) and hide the minimised ones. Runs after every layout change.
+function decorate() {
+  if (!dock) return;
+  const ids = new Set(dock.groups.map(g => g.id));
+  for (const id of minimised) if (!ids.has(id)) minimised.delete(id);
+  if (!dock.groups.some(isGrid)) dockedHidden = false;
+  document.getElementById('dock').classList.toggle('docked-hidden', dockedHidden);
+  for (const g of dock.groups) {
+    const frame = frameOf(g);
+    if (!frame) continue;
+    const bar = frame.querySelector(':scope > .dv-floating-titlebar');
+    if (!bar) continue;
+    let t = bar.querySelector('.win-title');
+    if (!t) {
+      t = Object.assign(document.createElement('span'), { className: 'win-title' });
+      const buttons = Object.assign(document.createElement('span'), { className: 'win-buttons' });
+      // the group a title bar belongs to may change (Dockview moves groups between frames): look it up on click
+      const group = () => dock.groups.find(x => frameOf(x) === frame);
+      buttons.append(winButton('minimise', 'Minimise', () => { const x = group(); if (x) minimise(x); }),
+                     winButton('dock', 'Dock', () => { const x = group(); if (x) dockGroup(x); }),
+                     winButton('maximise', 'Maximise', () => { const x = group(); if (x) toggleMaximise(x); }),
+                     winButton('close', 'Close', () => { const x = group(); if (x) closeGroup(x); }));
+      bar.append(t, buttons);
+      bar.addEventListener('dblclick', () => { const x = group(); if (x) toggleMaximise(x); });
+    }
+    const p = g.activePanel;
+    t.textContent = p ? p.title : '';
+    frame.classList.toggle('win-one', g.panels.length === 1);
+    frame.classList.toggle('win-active', dock.activeGroup === g);
+    frame.classList.toggle('win-minimised', minimised.has(g.id));
+    const max = isMaximised(frame), mb = bar.querySelector('.win-maximise');
+    frame.classList.toggle('win-max', max);
+    if (mb && mb.dataset.max !== String(max)) {
+      mb.dataset.max = String(max);
+      const label = max ? 'Restore' : 'Maximise';
+      mb.title = label; mb.setAttribute('aria-label', label); mb.replaceChildren(icon(max ? 'restore' : 'maximise'));
+    }
+  }
+}
+// A docked window's header: a button to float it again (floating windows have the title bar's buttons instead).
+function dockedActions() {
+  const element = Object.assign(document.createElement('div'), { className: 'win-docked-actions' });
+  return {
+    element,
+    init(params) {
+      element.append(winButton('float', 'Float', () => { if (params.group.api.location.type === 'grid') floatGroup(params.group); }));
+    },
+    dispose() {},
+  };
 }
 
 // onRestored: called once the saved layout (if any) has been put back, so the page can show the views it holds.
@@ -273,8 +388,14 @@ function mountDock(onRestored) {
     createComponent: o => (o.name === 'web' ? webPanel() : viewPanel()),
     defaultTabComponent: 'viewTab',
     createTabComponent: o => (o.name === 'viewTab' ? viewTab() : undefined),
+    createRightHeaderActionComponent: () => dockedActions(),
   });
+  // While a window or tab is dragged the dock takes every pointer (style.css), so its drop targets show over the desktop.
+  const dragging = on => el.classList.toggle('dragging', on);
+  dock.onWillDragPanel(() => dragging(true)); dock.onWillDragGroup(() => dragging(true));
+  for (const ev of ['dragend', 'drop', 'pointerup']) document.addEventListener(ev, () => dragging(false), true);
   const save = debounce(() => { if (!restoring) store(LAYOUT_KEY, dock.panels.length ? dock.toJSON() : null); }, 300);
+  saveLayout = save;
   dock.onDidLayoutChange(save);
   const saved = stored(LAYOUT_KEY);
   if (!saved) return;
@@ -291,10 +412,9 @@ function mountDock(onRestored) {
   ro.observe(el);
 }
 
-const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
 Alpine.data('desk', () => ({
-  error: '', layoutText: '', states: [], cards: [], showHome: true, openCount: 0, activeKey: '', devOpen: false,
+  error: '', layoutText: '', states: [], cards: [], openCount: 0, activeKey: '', devOpen: false, startOpen: false, windows: [],
   agentRoot: '', logRows: [], serverRows: [], title: 'Viewspace', lede: '',
   setOpen: false, settingsNote: '', sessionRows: [], signedIn: false,
   // Settings' fields (settings.js)
@@ -305,19 +425,15 @@ Alpine.data('desk', () => ({
   get hasError() { return this.error !== ''; },
   get hasRoot() { return this.agentRoot !== ''; },
   get hasLede() { return this.lede !== ''; },
-  get hasOpen() { return this.openCount > 0; },
-  get openText() { return `${plural(this.openCount, 'view is', 'views are')} open.`; },
-  get homeCurrent() { return this.showHome ? 'page' : 'false'; },
-  get homeLinkClass() { return this.showHome ? 'current' : ''; },
+  get startExpanded() { return this.startOpen ? 'true' : 'false'; },
+  get noWindows() { return this.windows.length === 0; },
   get devExpanded() { return this.devOpen ? 'true' : 'false'; },
   get setExpanded() { return this.setOpen ? 'true' : 'false'; },
   get gapText() { return `${this.gap} px`; },
   // every part's card, the web UIs' and the products', in ORDER
   get products() { return this.cards; },
-  // the launcher: every window, in the cards' order
-  get views() {
-    return this.cards.flatMap(p => p.views).map(v => ({ ...v, navClass: !this.showHome && v.key === this.activeKey ? 'current' : '' }));
-  },
+  // the Start menu: every window there is, in the cards' order
+  get views() { return this.cards.flatMap(p => p.views); },
   get healthClass() {
     const s = this.states.filter(p => p.state !== 'checking');
     if (!s.length) return '';
@@ -334,7 +450,7 @@ Alpine.data('desk', () => ({
 
   async init() {
     applySettings();
-    mountDock(() => { this.syncOpen(); this.showHome = this.openCount === 0; });
+    mountDock(() => this.syncOpen());
     window.desktop = {
       get layout() { return dock.toJSON(); },
       setLayout: json => { const p = applyLayout(json); if (p.length) throw new Error(p.join('; ')); store(LAYOUT_KEY, dock.toJSON()); this.syncOpen(); },
@@ -342,8 +458,9 @@ Alpine.data('desk', () => ({
     };
     const sync = () => this.syncOpen();
     dock.onDidAddPanel(sync); dock.onDidRemovePanel(sync); dock.onDidActivePanelChange(sync);
+    dock.onDidLayoutChange(sync); dock.onDidActiveGroupChange(sync);
+    window.addEventListener('keydown', e => { if (e.key === 'Escape') this.startOpen = false; });
     this.syncOpen();
-    this.showHome = this.openCount === 0;
     if (darkQuery && darkQuery.addEventListener) {
       darkQuery.addEventListener('change', () => { if (settings.appearance === 'system') applySettings(); });
     }
@@ -410,26 +527,47 @@ Alpine.data('desk', () => ({
                        ...[...apps.values()].map(a => ({ name: a.name, detail: `${a.url} · web UI` }))];
   },
 
+  // The taskbar's buttons: one per open view, in the order opened; the window in front is marked, a minimised one too.
   syncOpen() {
+    decorate();
     this.openCount = dock.panels.length;
-    this.activeKey = dock.activePanel ? dock.activePanel.id : '';
-    if (this.openCount === 0) this.showHome = true;
+    const active = dock.activePanel;
+    this.activeKey = active ? active.id : '';
+    this.windows = dock.panels.map(p => {
+      const hidden = isMinimised(p.group);
+      const front = !hidden && active === p;
+      return { key: p.id, title: p.title, product: (p.params && p.params.product) || '',
+               cls: `task${front ? ' current' : ''}${hidden ? ' minimised' : ''}`, pressed: front ? 'true' : 'false',
+               tip: `${p.title}${hidden ? ' (minimised)' : ''}` };
+    });
   },
 
   openView(v) {
-    this.showHome = false;
+    this.startOpen = false;
     const existing = dock.getPanel(v.key);
-    if (existing) { existing.api.setActive(); this.syncOpen(); return; }
+    if (existing) { restore(existing.group); existing.api.setActive(); this.syncOpen(); return; }
     const grid = dock.groups.filter(g => g.api.location.type === 'grid').map(g => g.id);
     const active = dock.activeGroup && dock.activeGroup.api.location.type === 'grid' ? dock.activeGroup.id : null;
     dock.addPanel({ id: v.key, component: v.component, tabComponent: 'viewTab', title: v.title, renderer: 'always',
                     // params copied out of Alpine's reactive proxy: a proxy cannot be cloned into the saved layout
-                    params: { ...v.params }, ...placeNewView(grid, active, settings.newWindows, settings.floating) });
+                    params: { ...v.params },
+                    ...placeNewView(grid, active, settings.newWindows, settings.floating, floatingGroups().length, workArea()) });
     this.syncOpen();
   },
-
-  goHome() { this.showHome = true; },
-  backToViews() { if (this.openCount) this.showHome = false; },
+  // A taskbar button: brings its window to the front, or minimises it when it is in front already (a floating one).
+  taskClick(w) {
+    const p = dock.getPanel(w.key);
+    if (!p) return;
+    const g = p.group;
+    if (isMinimised(g)) restore(g);
+    else if (dock.activePanel === p) { minimise(g); this.syncOpen(); return; }
+    p.api.setActive();
+    this.syncOpen();
+  },
+  toggleStart() { this.startOpen = !this.startOpen; },
+  closeStart() { this.startOpen = false; },
+  // Show the desktop: every window minimised.
+  showDesktop() { this.startOpen = false; for (const g of floatingGroups()) minimised.add(g.id); dockedHidden = dock.groups.some(isGrid); this.syncOpen(); },
   toggleDev() { this.devOpen = !this.devOpen; if (this.devOpen) { this.setOpen = false; this.refreshLog(); this.showLayout(); } },
   toggleSettings() { this.setOpen = !this.setOpen; if (this.setOpen) { this.devOpen = false; this.showSettings(); } },
 
@@ -461,7 +599,7 @@ Alpine.data('desk', () => ({
   resetLayout() { dock.clear(); store(LAYOUT_KEY, null); this.layoutText = ''; this.syncOpen(); },
   showLayout() { this.layoutText = dock.panels.length ? JSON.stringify(dock.toJSON(), null, 2) : ''; },
   applyLayout() {
-    try { window.desktop.setLayout(JSON.parse(this.layoutText)); this.error = ''; this.showHome = this.openCount === 0; }
+    try { window.desktop.setLayout(JSON.parse(this.layoutText)); this.error = ''; }
     catch (e) { this.error = 'Layout not applied: ' + e.message; }
   },
 }));
