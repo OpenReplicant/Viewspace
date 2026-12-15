@@ -85,11 +85,28 @@ the page's first load, and a user's name is their email, `owner@localhost` for t
    on the host never has it.
 3. A request to a web UI (`import app`) carrying a key gets that user's credential for it (`VIEWSPACE_LOGINS`,
    `KEY/APP "CREDENTIAL"`, the whole `Authorization` value: `Basic ...`, `Bearer ...`) and loses the cookie; one
-   without gets the web UI's own sign-in.
+   without gets the web UI's own sign-in. Under `portal` and `sso` a web UI also needs the session, as the desktop
+   does: without one it sends the browser to the desktop's sign-in page.
 
 Give the secrets by environment, never in a file. What one browser on a host may still do: every web page served from
 `127.0.0.1` sees the cookie, whatever its port; a web UI of its own host name (`NAME.localhost`) would not.
 `dev/serve.py` has no sign-in.
+
+### Where a web UI's credential comes from
+
+`VIEWSPACE_CREDENTIALS` chooses what answers one question: user U opens web UI A, what goes in its `Authorization`?
+
+| `VIEWSPACE_CREDENTIALS` | What answers | Another service |
+|---|---|---|
+| `map` (default) | this Caddy, from `VIEWSPACE_LOGINS` (above) | none |
+| `endpoint` | a credential store at `VIEWSPACE_CREDENTIALS_URL` (`HOST:PORT`), asked at each request; `portal` and `sso` only | the store |
+
+The endpoint's contract: Caddy sends `GET /credential` with `X-Viewspace-User` (the signed-in user's name) and
+`X-Viewspace-App` (A), and none of the request's cookies or `Authorization`; the store answers 2xx, with the whole
+`Authorization` value in `X-Viewspace-Login`, or without it for the web UI's own sign-in. Any other status is the
+browser's answer (Caddy's `forward_auth`). Caddy drops an `X-Viewspace-Login` the browser sends, and the store should
+answer only Caddy (on the host, or a network only Caddy reaches). Each is the snippet `credentials_NAME` in the
+`Caddyfile`; another store (a secrets manager, a vault) is a program answering the contract, or another snippet.
 
 ### Caddy with the plugins
 

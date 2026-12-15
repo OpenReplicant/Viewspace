@@ -229,6 +229,8 @@ func TestEachToggleHasItsParts(t *testing.T) {
 		"import {$VIEWSPACE_CADDY:/srv/caddy}/options-{$VIEWSPACE_SIGNIN:password}.caddy",
 		"import signin_{$VIEWSPACE_SIGNIN:password}",
 		"import files_{$VIEWSPACE_FILES:off}",
+		"import app_signin_{$VIEWSPACE_SIGNIN:password}",
+		"import credentials_{$VIEWSPACE_CREDENTIALS:map} {args[0]}",
 	} {
 		if !strings.Contains(caddy, want) {
 			t.Errorf("Caddyfile: no %q", want)
@@ -238,6 +240,16 @@ func TestEachToggleHasItsParts(t *testing.T) {
 		read(t, "caddy/options-"+mode+".caddy")
 		if !strings.Contains(caddy, "(signin_"+mode+")") {
 			t.Errorf("Caddyfile: no snippet signin_%s", mode)
+		}
+	}
+	for _, mode := range []string{"off", "password", "portal", "sso"} {
+		if !strings.Contains(caddy, "(app_signin_"+mode+")") {
+			t.Errorf("Caddyfile: no snippet app_signin_%s", mode)
+		}
+	}
+	for _, store := range []string{"map", "endpoint"} {
+		if !strings.Contains(caddy, "(credentials_"+store+")") {
+			t.Errorf("Caddyfile: no snippet credentials_%s", store)
 		}
 	}
 	for _, mode := range []string{"off", "on"} {

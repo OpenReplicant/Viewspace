@@ -17,6 +17,9 @@
 #   VIEWSPACE_ACCOUNTS         password mode: lines `NAME BCRYPT-HASH`, the desktop's users (`caddy hash-password`)
 #   VIEWSPACE_KEYS             lines `NAME KEY`: each user's key, random, known only to this server
 #   VIEWSPACE_LOGINS           lines `KEY/APP "CREDENTIAL"`: the Authorization a user's requests to a web UI carry
+#   Credentials (README, "Credentials"): where a web UI's credential for a user comes from
+#   VIEWSPACE_CREDENTIALS {map}  map: VIEWSPACE_LOGINS, in this Caddy; endpoint: asked of VIEWSPACE_CREDENTIALS_URL
+#                              (HOST:PORT) per request, for the signed-in user (portal or sso)
 #   Files (README, "Files"):
 #   VIEWSPACE_FILES {off}      on: /_files/ is a WebDAV folder the page keeps its settings in (each signed-in user's
 #                              own under portal and sso); needs the Caddy of caddy/Containerfile
@@ -120,25 +123,66 @@
 # A web UI behind this Caddy, on its own origin 127.0.0.1:PORT (`import app NAME PORT HOST:PORT`, apps.caddy):
 #  - framed by the desktop's page only: its X-Frame-Options goes; frame-ancestors, the desktop's origin, is added and
 #    replaces any it sends (the rest of its Content-Security-Policy stays);
-#  - a request carrying a signed-in user's key (the viewspace_key cookie) gets that user's credential for it
-#    (VIEWSPACE_LOGINS) as its Authorization; one without gets the web UI's own sign-in. The cookie never reaches it.
+#  - under portal and sso, only a signed-in user reaches it (the desktop's sign-in page, the same session);
+#  - a signed-in user's request gets that user's credential for it as its Authorization (credentials_*, below); one
+#    without gets the web UI's own sign-in. The desktop's cookies never reach it.
 (app_upstream) {
 	header_up Cookie "viewspace_key=[^;]*;? ?" ""
+	header_up Cookie "AUTHP_[A-Z_]*=[^;]*;? ?" ""
 	header_down -X-Frame-Options
 	header_down +Content-Security-Policy "frame-ancestors http://127.0.0.1:{$VIEWSPACE_PORT:8100}"
 	header_down Content-Security-Policy "frame-ancestors [^;]*" "frame-ancestors http://127.0.0.1:{$VIEWSPACE_PORT:8100}"
 }
+(app_signin_off) {
+}
+(app_signin_password) {
+}
+(app_signin_portal) {
+	authorize with viewspace
+}
+(app_signin_sso) {
+	authorize with viewspace
+}
+
+# Where a web UI's credential comes from (VIEWSPACE_CREDENTIALS). Each sets {viewspace_login} (the whole Authorization
+# value) and @signed_in (the requests that have one). The question either answers: user U opens web UI A, what goes in
+# its Authorization?
+# map: VIEWSPACE_LOGINS, by the user's key (the viewspace_key cookie); no other service.
+(credentials_map) {
+	map {cookie.viewspace_key}/{args[0]} {viewspace_login} {
+		{$VIEWSPACE_LOGINS}
+		default none
+	}
+	@signed_in not vars {viewspace_login} none
+}
+# endpoint: a GET to VIEWSPACE_CREDENTIALS_URL with X-Viewspace-User (the signed-in user, portal or sso) and
+# X-Viewspace-App; it answers 2xx, with the credential in X-Viewspace-Login or without one (the web UI's own sign-in).
+# Caddy deletes any X-Viewspace-Login a browser sends before it copies the answer's (forward_auth's copy_headers), and
+# the request's cookies and Authorization do not go to the endpoint.
+(credentials_endpoint) {
+	forward_auth {$VIEWSPACE_CREDENTIALS_URL} {
+		uri /credential
+		header_up X-Viewspace-User {http.auth.user.id}
+		header_up X-Viewspace-App {args[0]}
+		header_up -Cookie
+		header_up -Authorization
+		copy_headers X-Viewspace-Login
+	}
+	map {http.request.header.X-Viewspace-Login} {viewspace_login} {
+		default {http.request.header.X-Viewspace-Login}
+	}
+	@signed_in header X-Viewspace-Login *
+}
+
 (app) {
 	http://:{args[1]} {
 		bind 127.0.0.1
-		map {cookie.viewspace_key}/{args[0]} {viewspace_login} {
-			{$VIEWSPACE_LOGINS}
-			default none
-		}
-		@signed_in not vars {viewspace_login} none
+		import app_signin_{$VIEWSPACE_SIGNIN:password}
+		import credentials_{$VIEWSPACE_CREDENTIALS:map} {args[0]}
 		handle @signed_in {
 			reverse_proxy {args[2]} {
 				header_up Authorization {viewspace_login}
+				header_up -X-Viewspace-Login
 				import app_upstream
 			}
 		}
