@@ -15,8 +15,9 @@
 #                              sign-in page, caddy/options-portal.caddy) or sso (the same with an OpenID Connect provider,
 #                              caddy/options-sso.caddy): these two need the Caddy of caddy/Containerfile
 #   VIEWSPACE_ACCOUNTS         password mode: lines `NAME BCRYPT-HASH`, the desktop's users (`caddy hash-password`)
-#   VIEWSPACE_KEYS             lines `NAME KEY`: each user's key, random, known only to this server
-#   VIEWSPACE_LOGINS           lines `KEY/APP "CREDENTIAL"`: the Authorization a user's requests to a web UI carry
+#   VIEWSPACE_KEYS             password mode: lines `NAME KEY`: each user's key, random, known only to this server
+#   VIEWSPACE_LOGINS           lines `KEY/APP "CREDENTIAL"` (password) or `USER/APP "CREDENTIAL"` (portal, sso; USER is
+#                              the user's name, owner@localhost): the Authorization a user's requests to a web UI carry
 #   Credentials (README, "Credentials"): where a web UI's credential for a user comes from
 #   VIEWSPACE_CREDENTIALS {map}  map: VIEWSPACE_LOGINS, in this Caddy; endpoint: asked of VIEWSPACE_CREDENTIALS_URL
 #                              (HOST:PORT) per request, for the signed-in user (portal or sso)
@@ -63,9 +64,9 @@
 	}
 }
 # portal and sso: caddy-security's pages at /auth/ (sign in, sign out); every other request needs a session, so each
-# knows who signed in; /_signin sets the key's cookie and returns to the desktop.
+# knows who signed in, by name: no key, no cookie. /_signin only returns to the desktop (the sign-in page's return to /
+# is enough too).
 (signin_portal) {
-	import signin_key
 	handle /auth* {
 		route {
 			authenticate with viewspace
@@ -74,10 +75,7 @@
 	# ordered before every handle (options-portal.caddy)
 	@not_auth not path /auth*
 	authorize @not_auth with viewspace
-	# the key's cookie with the page itself too, so the sign-in page's return to / is enough
-	header / >Set-Cookie "viewspace_key={viewspace_key}; Path=/; HttpOnly; SameSite=Strict"
 	handle /_signin {
-		header Set-Cookie "viewspace_key={viewspace_key}; Path=/; HttpOnly; SameSite=Strict"
 		redir * / 303
 	}
 }
@@ -133,23 +131,32 @@
 	header_down +Content-Security-Policy "frame-ancestors http://127.0.0.1:{$VIEWSPACE_PORT:8100}"
 	header_down Content-Security-Policy "frame-ancestors [^;]*" "frame-ancestors http://127.0.0.1:{$VIEWSPACE_PORT:8100}"
 }
+# Each sets {viewspace_who}, the name VIEWSPACE_LOGINS is keyed by: password, the key in the cookie; portal and sso, the
+# session's user (the user's name, owner@localhost). Run in the app's route, in this order, so the session is known.
 (app_signin_off) {
+	map {cookie.viewspace_key} {viewspace_who} {
+		default {cookie.viewspace_key}
+	}
 }
 (app_signin_password) {
+	import app_signin_off
 }
 (app_signin_portal) {
 	authorize with viewspace
+	map {http.auth.user.id} {viewspace_who} {
+		default {http.auth.user.id}
+	}
 }
 (app_signin_sso) {
-	authorize with viewspace
+	import app_signin_portal
 }
 
 # Where a web UI's credential comes from (VIEWSPACE_CREDENTIALS). Each sets {viewspace_login} (the whole Authorization
 # value) and @signed_in (the requests that have one). The question either answers: user U opens web UI A, what goes in
 # its Authorization?
-# map: VIEWSPACE_LOGINS, by the user's key (the viewspace_key cookie); no other service.
+# map: VIEWSPACE_LOGINS, by {viewspace_who} (password: the user's key; portal and sso: the user's name); no other service.
 (credentials_map) {
-	map {cookie.viewspace_key}/{args[0]} {viewspace_login} {
+	map {viewspace_who}/{args[0]} {viewspace_login} {
 		{$VIEWSPACE_LOGINS}
 		default none
 	}
@@ -177,18 +184,21 @@
 (app) {
 	http://:{args[1]} {
 		bind 127.0.0.1
-		import app_signin_{$VIEWSPACE_SIGNIN:password}
-		import credentials_{$VIEWSPACE_CREDENTIALS:map} {args[0]}
-		handle @signed_in {
-			reverse_proxy {args[2]} {
-				header_up Authorization {viewspace_login}
-				header_up -X-Viewspace-Login
-				import app_upstream
+		# one route, so each step runs after the one before it (Caddy would order authorize after map)
+		route {
+			import app_signin_{$VIEWSPACE_SIGNIN:password}
+			import credentials_{$VIEWSPACE_CREDENTIALS:map} {args[0]}
+			handle @signed_in {
+				reverse_proxy {args[2]} {
+					header_up Authorization {viewspace_login}
+					header_up -X-Viewspace-Login
+					import app_upstream
+				}
 			}
-		}
-		handle {
-			reverse_proxy {args[2]} {
-				import app_upstream
+			handle {
+				reverse_proxy {args[2]} {
+					import app_upstream
+				}
 			}
 		}
 	}

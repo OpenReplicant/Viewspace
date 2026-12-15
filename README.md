@@ -74,19 +74,21 @@ part in the desktop's site is the snippet `signin_MODE` in the `Caddyfile`. Anot
 who may sign in is the provider's to decide, and the redirect URI to register with it is
 `http://127.0.0.1:VIEWSPACE_PORT/auth/oauth2/sso/authorization-code-callback`.
 
-How the web UIs get the user's sign-in (`password`; in `portal` and `sso`, steps 1 and 2 are the sign-in page and
-the page's first load, and a user's name is their email, `owner@localhost` for the local user):
+How the web UIs get the user's sign-in:
 
-1. A user opens `/_signin` on the desktop's origin and gives a name and password (the browser's own prompt, checked
-   against the bcrypt hashes in `VIEWSPACE_ACCOUNTS`).
-2. The browser is given that user's key (`VIEWSPACE_KEYS`): random, made by whoever runs Caddy (best, at each start),
-   known only to this server, in the cookie `viewspace_key` (HttpOnly: no page script reads it; SameSite=Strict: no
-   other site's request carries it). Cookies are per host, not per port, so the web UIs' origins get it too; a program
-   on the host never has it.
-3. A request to a web UI (`import app`) carrying a key gets that user's credential for it (`VIEWSPACE_LOGINS`,
-   `KEY/APP "CREDENTIAL"`, the whole `Authorization` value: `Basic ...`, `Bearer ...`) and loses the cookie; one
-   without gets the web UI's own sign-in. Under `portal` and `sso` a web UI also needs the session, as the desktop
-   does: without one it sends the browser to the desktop's sign-in page.
+1. `password`: a user opens `/_signin` on the desktop's origin and gives a name and password (the browser's own
+   prompt, checked against the bcrypt hashes in `VIEWSPACE_ACCOUNTS`). The browser is given that user's key
+   (`VIEWSPACE_KEYS`, lines `NAME KEY`): random, made by whoever runs Caddy (best, at each start), known only to this
+   server, in the cookie `viewspace_key` (HttpOnly: no page script reads it; SameSite=Strict: no other site's request
+   carries it). Cookies are per host, not per port, so the web UIs' origins get it too; a program on the host never
+   has it.
+2. `portal` and `sso`: the session is the sign-in, and a user is known by name (their email, `owner@localhost` for the
+   local user), so there are no keys and no `viewspace_key` cookie. A web UI needs the session, as the desktop does:
+   without one it sends the browser to the desktop's sign-in page.
+3. A request to a web UI (`import app`) from a known user gets that user's credential for it (`VIEWSPACE_LOGINS`, the
+   whole `Authorization` value: `Basic ...`, `Bearer ...`), and loses the desktop's cookies; one from no one known, or
+   for whom there is none, gets the web UI's own sign-in. A `VIEWSPACE_LOGINS` line is `KEY/APP "CREDENTIAL"` under
+   `password` and `USER/APP "CREDENTIAL"` under `portal` and `sso` (`owner@localhost/grafana "Basic ..."`).
 
 Give the secrets by environment, never in a file. What one browser on a host may still do: every web page served from
 `127.0.0.1` sees the cookie, whatever its port; a web UI of its own host name (`NAME.localhost`) would not.
@@ -98,7 +100,7 @@ Give the secrets by environment, never in a file. What one browser on a host may
 
 | `VIEWSPACE_CREDENTIALS` | What answers | Another service |
 |---|---|---|
-| `map` (default) | this Caddy, from `VIEWSPACE_LOGINS` (above) | none |
+| `map` (default) | this Caddy, from `VIEWSPACE_LOGINS` (above), by the user's key (`password`) or name (`portal`, `sso`) | none |
 | `endpoint` | a credential store at `VIEWSPACE_CREDENTIALS_URL` (`HOST:PORT`), asked at each request; `portal` and `sso` only | the store |
 
 The endpoint's contract: Caddy sends `GET /credential` with `X-Viewspace-User` (the signed-in user's name) and

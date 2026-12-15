@@ -247,6 +247,22 @@ func TestEachToggleHasItsParts(t *testing.T) {
 			t.Errorf("Caddyfile: no snippet app_signin_%s", mode)
 		}
 	}
+	// portal and sso know the user by the session: no key, no cookie
+	for _, snippet := range []string{"signin_portal", "signin_sso"} {
+		i := strings.Index(caddy, "("+snippet+")")
+		if i < 0 {
+			t.Fatalf("Caddyfile: no snippet %s", snippet)
+		}
+		body := caddy[i : i+strings.Index(caddy[i:], "\n}\n")]
+		if strings.Contains(body, "viewspace_key") || strings.Contains(body, "signin_key") {
+			t.Errorf("snippet %s uses the key or its cookie", snippet)
+		}
+	}
+	for _, want := range []string{"map {http.auth.user.id} {viewspace_who}", "map {viewspace_who}/{args[0]}"} {
+		if !strings.Contains(caddy, want) {
+			t.Errorf("Caddyfile: no %q", want)
+		}
+	}
 	for _, store := range []string{"map", "endpoint"} {
 		if !strings.Contains(caddy, "(credentials_"+store+")") {
 			t.Errorf("Caddyfile: no snippet credentials_%s", store)
