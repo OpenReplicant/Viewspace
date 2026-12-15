@@ -1,35 +1,61 @@
-# Substrate's desktop
+# Viewspace
 
-A static web app (no build step) that opens **windows** (S-271): existing web UIs listed in `apps.json` (`[{name, url,
-title?, about?}]`; the agent's terminal, its sessions in CloudCLI and Cognee's UI), each its own page in a frame on its own origin, and the
-products' views, as an **MCP Apps host**. For those it connects to each product's MCP server
-over Streamable HTTP (same origin), shows their `ui://` views on a home screen, and opens each view docked in a Dockview
-panel as a sandboxed iframe. Plan: `docs/desktop-plan.md` (D3). What a host must do: `docs/mcp-apps-host-notes.md`.
+A desktop for agent-first work, in one web page with no build step. It opens **windows** of two kinds:
+
+- **views**: the `ui://` views of MCP servers, shown as an **MCP Apps host** shows them (each a sandboxed iframe on a
+  second origin, speaking the MCP Apps bridge);
+- **web UIs**: existing programs' own pages (a terminal, a sessions browser, a database's console), each in a frame on
+  its own origin.
+
+Home lists the parts with their windows; a window opens docked in the workspace (Dockview). Viewspace knows no product:
+the composition that runs it says what its servers and web UIs are, in words, through four files (below).
 
 Origins: the launcher shell, Alpine's CSP build and the window idea come from the Knowledge Kernel's desktop
-(`modules/ui/web`, Apache-2.0, as is Substrate). Dockview 8.6.2 and Alpine 3.17.5 are vendored (MIT, `web/vendor/README.md`).
+(Apache-2.0). Dockview 8.6.2 and Alpine 3.17.5 are vendored (MIT, `web/vendor/README.md`). Moved out of
+[Substrate](https://github.com/OpenReplicant/Substrate) (its `desktop/`, history kept), which runs it with Cascode's,
+graphboard's and Morphogen's views. What a host must do: `docs/mcp-apps-host-notes.md`. MIT licensed.
 
-## Run it (development, no Caddy)
+## Run it
+
+Behind Caddy (`Caddyfile`; the variables it reads are at its top):
 
 ```sh
-PY="/home/pete/Projects/Dual-Process Harness/.venv/bin/python"     # any Python with mcp 2.x
-$PY desktop/dev/fixture_server.py --port 8101 &                    # one MCP server with one ui:// view
-python3 desktop/dev/serve.py --server fixture=8101                 # the desktop on :8080, the sandbox origin on :8081
+mkdir -p gen && cp web/config.json web/servers.json gen/ && echo '[]' > gen/apps.json
+echo 'import mcp fixture 127.0.0.1:8102' > gen/servers.caddy     # one line per MCP server
+VIEWSPACE_WEB=$PWD/web VIEWSPACE_GEN=$PWD/gen caddy run --config Caddyfile   # :8100, the sandbox origin :8101
+```
+
+For development, without Caddy (standard-library Python):
+
+```sh
+$PY dev/fixture_server.py --port 8102 &          # PY: any Python with mcp 2.x; one MCP server with one ui:// view
+python3 dev/serve.py --server fixture=8102       # the desktop on :8080, the sandbox origin on :8081
 # open http://localhost:8080/ and click "Fixture echo"
 ```
 
 `serve.py` serves `web/`, proxies `/mcp/<name>/` to `127.0.0.1:<port>/` (streaming SSE), and serves the sandbox proxy on
-a second port, which is a second origin. Real servers: `--server cascode=8102 ...` once started with their `--http` flag
-(endpoint `/mcp`). Without `--server`, `web/servers.json` is used as it is.
+a second port, which is a second origin. `--app NAME=URL` adds a web UI; `--root DIR` sets `agentRoot`. Without
+`--server`, `web/servers.json` is used as it is.
+
+## What a composition gives it
+
+Caddy serves these four from `VIEWSPACE_GEN` (the committed `web/` copies only serve `dev/serve.py`):
+
+- `config.json`: `sandboxOrigin` (**required for views to show**: an origin other than the page's; the spec says a web
+  host must run views behind a sandbox proxy on another origin), and optionally `title` (the desktop's name, default
+  Viewspace), `lede` (a line under it on Home), `agentRoot` (a folder shown on Home), `startHint` (what to do when a
+  server does not answer) and `order` (the cards' order on Home by name; others follow).
+- `servers.json`: `[{name, url, title?, about?, viewTitles?}]`, each `url` a Streamable HTTP MCP endpoint on this
+  origin (`/mcp/<name>/mcp`); `about` is a line on what it is for, `viewTitles` names its views by `ui://` URI.
+- `apps.json`: `[{name, url, title?, window?, about?}]`: the web UIs, each `url` on its own origin; `window` is the
+  window's name (default the title). Their origins go in `VIEWSPACE_FRAME_SRC` for the page's `frame-src`.
+- `servers.caddy`: one `import mcp NAME HOST:PORT` per server in `servers.json`.
 
 ## Layout of `web/`
 
 - `index.html`, `app.js`, `style.css`, `favicon.svg`: the page. No inline script or style; its CSP is `script-src 'self'; style-src 'self'`
   (`serve.py` sends it; so does Caddy), with `frame-src` naming the sandbox origin.
-- `servers.json`: `[{name, title?, about?, viewTitles?, url}]` (title, one line and view names default to the ones in
-  `app.js` for Cascode, graphboard and Morphogen), each `url` a Streamable HTTP MCP endpoint on this origin (`/mcp/<name>/mcp`).
-- `config.json`: `sandboxOrigin` and `agentRoot` (the agent's folder, shown on the home screen). `sandboxOrigin` is an origin that is not the page's. **Required for views to show**: the spec says a web host
-  must run views behind a sandbox proxy on another origin. `serve.py` fills it in when empty; Caddy must serve `sandbox.html`,
+- `servers.json`, `config.json`: the development copies (above). `serve.py` fills in `sandboxOrigin` when empty; Caddy serves `sandbox.html`,
   `sandbox.js`, `sandbox.css` and `js/bridge-core.js` on that origin (and nothing the page's origin holds), with no
   restrictive script CSP on `sandbox.html` (the inner frame inherits it; the per-view CSP is a `<meta>`).
 - `js/mcp-client.js`: the browser MCP client (initialize with the `io.modelcontextprotocol/ui` extension, session id,
@@ -56,52 +82,45 @@ teardown when a person closes its tab (Dockview removes the frame first), so tea
 
 `hostContext` carries `theme` and `styles.variables`: the spec's standard CSS variable names (`--color-background-primary`,
 `--font-sans`, ... 76 of them) with the desktop's values for the current theme, read from its stylesheet; a value with
-`<>{};` or over 300 characters is not sent. Cascode's and graphboard's views apply them and keep their own fallbacks, so
-they look the same in this desktop and readable in any other host.
+`<>{};` or over 300 characters is not sent. A view that applies them and keeps its own fallbacks
+looks the same here and readable in any other host.
 
 When a view is opened, the desktop calls the view's linked tool only if the model may use it, it is
 marked `readOnlyHint`, and it needs no arguments; otherwise the view gets an empty `tool-input` and no result.
 
 ## The page
 
-A bar along the top (Home, the open-able views by what they show with the product as a badge, how many servers are running,
-Developer). With nothing open, the home screen: one card per product with its status, a line on what it is for, its views as
+A bar along the top (Home, the windows by what they show with their part as a badge, how many servers are running,
+Developer). With nothing open, the home screen: one card per part (server or web UI) with its status, a line on what it is for, its views as
 buttons and, when it is not running, how to start it. A view opens docked and fills the work area; the second opens beside
 the first, and further ones as tabs in the active group. Nothing opens floating (a person can still drag a tab out).
 
 ## The layout
 
-Dockview's `toJSON()`, kept in `localStorage` (`substrate.desktop.layout.v2`; v1 layouts, which opened views floating, are
-not read). In the page: `window.desktop.layout` (read) and `window.desktop.setLayout(json)` (apply); the Developer drawer's
+Dockview's `toJSON()`, kept in `localStorage` (`viewspace.layout.v2`). In the page: `window.desktop.layout` (read) and `window.desktop.setLayout(json)` (apply); the Developer drawer's
 Layout box does the same by hand, beside the servers and the bridge's log. A layout is applied only if no window in it is
 smaller than 320x200 (checked in the JSON and again once laid out), it has no popout windows and its views are all in panels;
 otherwise the saved one is dropped and the page starts at home. An agent may later propose a layout as that JSON.
 
-## How a product exposes a view
+## How an MCP server exposes a view
 
-In the product's MCP server (Python, `mcp.server.apps`): `Apps().tool(resource_uri="ui://<product>/<view>.html", ...)`
+In the server (Python, `mcp.server.apps`): `Apps().tool(resource_uri="ui://<server>/<view>.html", ...)`
 for tools the view belongs to (`visibility=["app"]` for tools only the view may call), `apps.add_html_resource(uri, html,
-name=..., title=..., csp=ResourceCsp(...))`, and `MCPServer(..., extensions=[apps])`. See `desktop/dev/fixture_server.py`.
+name=..., title=..., csp=ResourceCsp(...))`, and `MCPServer(..., extensions=[apps])`. See `dev/fixture_server.py`.
 The view is an HTML page speaking JSON-RPC to `window.parent` (`ui/initialize`, then `ui/notifications/initialized`).
 
 ## Tests
 
-`scripts/test.sh` runs `scripts/tests/test_desktop.py` (vendored hashes and licences, config files, no inline script or
-style, the fixture server in process via Starlette's test client, needing a Python with `mcp`; skipped with a message
-otherwise) and `scripts/tests/desktop_bridge.test.mjs` (node: the bridge's decisions, CSP building, the MCP client).
+`go test ./...`: the vendored files' hashes and licences, the committed JSON, no inline script or style in the pages,
+only local modules, the Caddyfile and `dev/serve.py` sending the same policy and sandbox files, and `web/` embedded
+(`viewspace.go`); then `test/bridge.test.mjs` in node (the bridge's decisions, CSP building, the MCP client; skipped
+without node) and, with `VIEWSPACE_MCP_PYTHON` set to a Python with `mcp` 2.x, the fixture server in process
+(`dev/check_fixture.py`).
 
-## With Caddy, and the browser check
+## Next
 
-`scripts/start.sh [ROOT]` (and `scripts/desktop.sh [ROOT]`, the same without the agent in the terminal) brings up compose's
-desktop services for ROOT (S-269): Cascode's and graphboard's MCP servers (`--http` on 127.0.0.1:8801-8802), Cognee's UI
-(8807; the agent's terminal, 8806, comes with the agent: S-271), Caddy (`deploy/caddy/Caddyfile`, on the host network); the Morphogen view is ROOT's judge (8095).
-It prints the URL; `scripts/down.sh` stops it. `DESKTOP_FIXTURE=1` adds the fixture server. A product is tried before
-its pin moves by moving the pin on a branch. Generated `config.json`, `servers.json` and `apps.json` come from
-`.state/desktop/`, so the committed ones only serve `serve.py`.
-
-`scripts/tests/desktop_e2e.sh` (not in `test.sh`: it needs containers) starts `desktop.sh` over a scratch root, runs
-`desktop_e2e.py` in a Playwright image on the host network (`E2E_IMAGE`, default `localhost/substrate-trial-browser:1.64.1`;
-nothing is pulled), and prints a line per check: the CSPs, the home screen's cards and views, each view's `ui/initialize`, the
-first view docked and the second beside it, no floating window, a saved layout with a tiny window refused, and a tool call
-from the fixture view through the bridge. Exit 0 when all pass. `E2E_SHOTS=DIR` also saves `home.png`, `one-view.png`,
-`two-views.png` and `width-1000.png` there.
+Viewspace's own MCP endpoint, so agents work with the desktop as people do: its windows and layout, its server, the
+parts' settings (each part's settings stay in its own view; the desktop may answer some of their events with its own UI).
+Likely a small Go program (`cmd/`) that serves MCP over Streamable HTTP, proxied by Caddy like any other server
+(`import mcp viewspace ...`), so Caddy stays its stock image; a Caddy module is the other way. Layouts (tiling, floating,
+phone) as a person's choice: Dockview has all three.

@@ -1,11 +1,11 @@
-// Substrate's desktop: an integration point (S-271) that opens two kinds of window. A product's view: a ui:// resource of
-// its MCP server, shown as an MCP Apps host shows one (D3). A web UI: an existing program's own page on its own loopback
-// origin (apps.json: the agent's terminal, Cognee's UI), shown in a frame as it is. Home shows one card per part with its
+// Viewspace: a desktop that opens two kinds of window. An MCP server's view: a ui:// resource of the server, shown as an
+// MCP Apps host shows one. A web UI: an existing program's own page on its own origin (apps.json), shown in a frame as
+// it is. Home shows one card per part with its
 // windows; a window opens docked in the workspace (Dockview), the first filling it, the second split beside it,
 // later ones as tabs. Floating stays available through Dockview's own controls but is never the default. The layout is
 // Dockview's JSON, kept in localStorage and readable/settable as window.desktop.layout (an agent may propose one);
 // the Developer drawer shows it, the servers and the bridge's log. Alpine's CSP build, no inline script or style.
-// Ported in spirit from the Knowledge Kernel's desktop shell (repos/kernel modules/ui/web, Apache-2.0).
+// Ported in spirit from the Knowledge Kernel's desktop shell (Apache-2.0).
 //
 // Each server in servers.json is an MCP server on this origin (Streamable HTTP). A view is one of its ui:// resources;
 // opening one makes a Dockview panel holding a sandboxed iframe (bridge.js).
@@ -16,28 +16,11 @@ import { ViewHost } from './js/bridge.js';
 import { viewUri, uiMeta, cleanOrigin, isObj, styleVariables } from './js/bridge-core.js';
 import { LAYOUT_KEY, MIN_SIZE, layoutProblems, placeNewView } from './js/layout.js';
 
-// What each product is, in a line, and what its views show. servers.json may override any of it per server
-// (`title`, `about`, `viewTitles`), so another composition can describe its own servers.
-const PRODUCTS = {
-  cascode: { title: 'Cascode', about: 'Fast decisions that learn: System 1 skills, and when they escalate to System 2 or to you.',
-             viewTitles: { 'ui://cascode/skills': 'Skills' } },
-  graphboard: { title: 'graphboard', about: 'Memory and knowledge as a graph: what the agent remembers, with its sources.',
-                viewTitles: { 'ui://graphboard/board': 'Memory graph' } },
-  morphogen: { title: 'Morphogen', about: 'Measures and judges changes, so the agent never grades its own work.' },
-  fixture: { title: 'Fixture', about: 'A test server with one view (desktop/dev/fixture_server.py).' },
-};
-const START_HINT = 'Start it with scripts/desktop.sh, which starts all three products and this page.';
-// The web UIs it opens as windows (apps.json: [{name, url, title?, about?}]), in words.
-const APPS = {
-  agent: { title: 'Agent', window: 'Terminal',
-           about: 'The agent you talk to, in its terminal: the same session as the terminal scripts/start.sh opened, so both are one conversation. Shown once start.sh has started it.' },
-  cloudcli: { title: 'CloudCLI', window: 'Sessions',
-              about: 'The agent\'s sessions to read: each conversation with its tool calls, model and tokens, and its folder. Read only: talk to the agent in its Terminal. Create its one account the first time.' },
-  cognee: { title: 'Cognee', window: 'Cognee',
-            about: 'The memory engine\'s own UI: its datasets, graph and search. Sign in as default_user@example.com with COGNEE_PASSWORD.' },
-};
-// The cards' order on Home; parts not named here follow.
-const ORDER = ['agent', 'cloudcli', 'cascode', 'graphboard', 'cognee', 'morphogen'];
+// The words come from the composition, not from here: servers.json gives each server's title, about and viewTitles,
+// apps.json each web UI's title, window and about, config.json the desktop's title, lede, startHint (what to do when a
+// server is down) and order (the cards' order on Home; parts not named follow).
+let ORDER = [];
+let START_HINT = '';
 const rank = n => { const i = ORDER.indexOf(n); return i < 0 ? ORDER.length : i; };
 
 const servers = new Map();   // name -> {name, title, about, viewTitles, client, ready, views, tools, state, error}
@@ -156,8 +139,8 @@ function viewPanel() {
     if (gone) return;
     const server = servers.get(params.server);
     if (!server) return message(element, `This view belongs to "${params.server}", which this desktop does not connect to (servers.json).`, true);
-    if (!sandboxOrigin) return message(element, 'Views cannot be shown: config.json has no sandbox origin. See desktop/README.md.', true);
-    try { await server.ready; } catch (e) { return message(element, `${server.title} is not running, so this view cannot load. ${START_HINT}`, true); }
+    if (!sandboxOrigin) return message(element, 'Views cannot be shown: config.json has no sandbox origin. See README.md.', true);
+    try { await server.ready; } catch (e) { return message(element, `${server.title} is not running, so this view cannot load.${START_HINT ? ' ' + START_HINT : ''}`, true); }
     const view = server.views.get(params.uri);
     if (!view) return message(element, `${server.title} no longer offers this view (${params.uri}).`, true);
     let res;
@@ -277,10 +260,11 @@ const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
 Alpine.data('desk', () => ({
   error: '', layoutText: '', states: [], cards: [], showHome: true, openCount: 0, activeKey: '', devOpen: false,
-  agentRoot: '', logRows: [], serverRows: [],
+  agentRoot: '', logRows: [], serverRows: [], title: 'Viewspace', lede: '',
 
   get hasError() { return this.error !== ''; },
   get hasRoot() { return this.agentRoot !== ''; },
+  get hasLede() { return this.lede !== ''; },
   get hasOpen() { return this.openCount > 0; },
   get openText() { return `${plural(this.openCount, 'view is', 'views are')} open.`; },
   get homeCurrent() { return this.showHome ? 'page' : 'false'; },
@@ -330,19 +314,22 @@ Alpine.data('desk', () => ({
     for (const a of Array.isArray(appList) ? appList : []) {
       const url = isObj(a) && typeof a.name === 'string' ? appUrl(a.url) : null;
       if (!url) continue;
-      const known = APPS[a.name] || {};
-      const title = a.title || known.title || a.name;
-      apps.set(a.name, { name: a.name, title, about: a.about || known.about || '', window: known.window || title, url });
+      const title = typeof a.title === 'string' && a.title ? a.title : a.name;
+      apps.set(a.name, { name: a.name, title, about: typeof a.about === 'string' ? a.about : '',
+                         window: typeof a.window === 'string' && a.window ? a.window : title, url });
     }
     try { config = await (await fetch('config.json', { cache: 'no-store' })).json(); } catch (e) { config = {}; }
     sandboxOrigin = cleanOrigin(config.sandboxOrigin, location.origin);
     if (!sandboxOrigin) this.error = this.error || 'Views cannot be shown: config.json has no valid sandbox origin (an origin other than this page\'s).';
     if (typeof config.agentRoot === 'string') this.agentRoot = config.agentRoot;
+    if (typeof config.title === 'string' && config.title) { this.title = config.title; document.title = config.title; }
+    if (typeof config.lede === 'string') this.lede = config.lede;
+    if (typeof config.startHint === 'string') START_HINT = config.startHint;
+    if (Array.isArray(config.order)) ORDER = config.order.filter(n => typeof n === 'string');
     for (const s of Array.isArray(list) ? list : []) {
       if (!isObj(s) || typeof s.name !== 'string' || typeof s.url !== 'string') continue;
-      const known = PRODUCTS[s.name] || {};
-      const server = { name: s.name, title: s.title || known.title || s.name, about: s.about || known.about || '',
-                       viewTitles: { ...(known.viewTitles || {}), ...(isObj(s.viewTitles) ? s.viewTitles : {}) },
+      const server = { name: s.name, title: typeof s.title === 'string' && s.title ? s.title : s.name,
+                       about: typeof s.about === 'string' ? s.about : '', viewTitles: isObj(s.viewTitles) ? { ...s.viewTitles } : {},
                        url: s.url, client: new McpClient(s.url), views: new Map(), tools: [], state: 'checking', error: '' };
       server.ready = connect(server).then(() => { server.state = 'up'; }, e => { server.state = 'down'; server.error = e.message; throw e; });
       server.ready.catch(() => {});
@@ -362,7 +349,7 @@ Alpine.data('desk', () => ({
                                                        openLabel: `Open ${v.title} (${s.title})`, tip: v.description ? `${v.title} (${s.title}): ${v.description}` : `${v.title} (${s.title})` }));
       return { name: s.name, title: s.title, about: s.about, state: s.state, statusText, hasStatus: true,
                statusClass: s.state, dotClass: s.state === 'up' ? 'ok' : s.state === 'down' ? 'down' : '',
-               hasProblem: s.state === 'down', problem: `It does not answer at ${s.url}. ${START_HINT}`,
+               hasProblem: s.state === 'down', problem: `It does not answer at ${s.url}.${START_HINT ? ' ' + START_HINT : ''}`,
                views, cardClass: 'card', hasLink: false, link: '',
                noViews: s.state === 'up' && !views.length,
                noViewsText: 'No views: it works through the agent\'s tools.',

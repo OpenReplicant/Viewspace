@@ -1,0 +1,23 @@
+# Viewspace
+
+A desktop of windows: MCP servers' `ui://` views (an MCP Apps host) and web UIs in frames. Read `README.md` first.
+
+## Scope
+
+In: the window manager (Dockview: tiling, floating and phone layouts, a person's choice), the launcher (Home), the MCP
+Apps host, framed web UIs, the Caddyfile that serves them, and Viewspace's own MCP endpoint (README, "Next").
+Out: anything one composition needs (its compose files, its products' words, how it starts its servers). A composition
+such as Substrate pins a commit of this repository and gives it its four files (README, "What a composition gives it").
+
+Direction from the owner (2026-12-15): MCP both ways: Viewspace hosts MCP servers' views, and serves its own MCP
+endpoint so agents can work with its sessions, its server and settings. Each app's settings belong to that app and show
+in its own view; the desktop may answer some of their events with its own UI. A Go project; a standalone MCP server
+binary behind the stock Caddy is the simple way. Later, maybe: an AI-first net-OS (a unified file system, rsync plus an
+agent-first store of blobs). Leave most of this open until a present need shapes it.
+
+## Rules
+
+1. No build step for the page; no inline script or style (its CSP is `script-src 'self'; style-src 'self'`); vendored
+   files pinned by hash in `web/vendor/README.md`.
+2. No product names in `web/`: words come from the composition's JSON.
+3. `go test ./...` passes before a pull request. Changes go by pull request; the owner merges.

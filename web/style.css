@@ -1,4 +1,4 @@
-/* Substrate's desktop. One theme, light and dark (prefers-color-scheme). The colour, type and radius tokens use the
+/* Viewspace. One theme, light and dark (prefers-color-scheme). The colour, type and radius tokens use the
    MCP Apps standard variable names (SEP-1865, "Theming"), so the same values are passed to every view in
    ui/initialize (hostContext.styles.variables) and views match the desktop. Desktop-only tokens start with --s-. */
 :root {

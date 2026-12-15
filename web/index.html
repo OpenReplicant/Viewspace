@@ -1,14 +1,14 @@
 <!doctype html>
-<!-- Substrate's desktop: an integration point (S-271). Home lists the parts with their windows: the products' ui:// views
-     (an MCP Apps host: each a sandboxed iframe on the sandbox origin, config.json) and the web UIs of apps.json (the
-     agent's terminal, Cognee's UI: each its own page in a frame); a window opens docked in the workspace (Dockview). The Developer drawer holds the layout JSON and the bridge's log.
+<!-- Viewspace. Home lists the parts with their windows: MCP servers' ui:// views (an MCP Apps host: each a sandboxed
+     iframe on the sandbox origin, config.json) and the web UIs of apps.json (each its own page in a frame); a window opens
+     docked in the workspace (Dockview). The Developer drawer holds the layout JSON and the bridge's log.
      No inline script or style: the page's CSP is `script-src 'self'; style-src 'self'` (README). Alpine's CSP build,
-     Dockview and the launcher idea come from the Knowledge Kernel's desktop shell (Apache-2.0, modules/ui/web). -->
+     Dockview and the launcher idea come from the Knowledge Kernel's desktop shell (Apache-2.0). -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Substrate</title>
+<title>Viewspace</title>
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="vendor/dockview-8.6.2.css">
 <link rel="stylesheet" href="style.css">
@@ -16,7 +16,7 @@
 </head>
 <body x-data="desk" x-cloak>
 <header class="topbar">
-  <div class="brand"><span class="mark" aria-hidden="true"></span><span class="brand-name">Substrate</span></div>
+  <div class="brand"><span class="mark" aria-hidden="true"></span><span class="brand-name" x-text="title">Viewspace</span></div>
   <nav class="viewnav" id="viewnav" aria-label="Windows">
     <button type="button" class="navlink home-link" :class="homeLinkClass" :aria-current="homeCurrent" @click="goHome">Home</button>
     <template x-for="v in views" :key="v.key">
@@ -33,8 +33,9 @@
     <div id="dock" class="dock"></div>
     <section id="home" class="home" x-show="showHome" aria-labelledby="home-title">
       <div class="home-inner">
-        <h1 id="home-title">Substrate</h1>
-        <p class="lede">Your agent's workspace: talk to it, see what it has learned to decide, what it remembers, and how changes to it are judged. Each part brings its own windows; open one from here or from the bar above.</p>
+        <h1 id="home-title" x-text="title">Viewspace</h1>
+        <p class="lede" x-show="hasLede" x-text="lede"></p>
+        <p class="lede">Each part brings its own windows; open one from here or from the bar above.</p>
         <p class="facts" x-show="hasRoot"><span>Agent folder <code x-text="agentRoot"></code></span></p>
         <div class="back" x-show="hasOpen">
           <span class="muted" x-text="openText"></span>

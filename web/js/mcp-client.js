@@ -1,6 +1,6 @@
 // A small MCP client for the browser: Streamable HTTP, same origin. It initialises with the MCP Apps extension
 // advertised, keeps the Mcp-Session-Id, and reads a reply as JSON or as a Server-Sent-Events stream.
-// No dependencies; `fetch` can be injected for tests. Written for Substrate's desktop (D3).
+// No dependencies; `fetch` can be injected for tests. Written for Viewspace.
 
 export const EXT_ID = 'io.modelcontextprotocol/ui';
 export const APP_MIME = 'text/html;profile=mcp-app';
@@ -30,7 +30,7 @@ export class McpError extends Error {
 }
 
 export class McpClient {
-  constructor(url, { fetch: f, clientInfo = { name: 'substrate-desktop', version: '0.1.0' }, mimeTypes = [APP_MIME] } = {}) {
+  constructor(url, { fetch: f, clientInfo = { name: 'viewspace', version: '0.1.0' }, mimeTypes = [APP_MIME] } = {}) {
     this.url = url;
     this.fetch = f || ((...a) => globalThis.fetch(...a));
     this.clientInfo = clientInfo;

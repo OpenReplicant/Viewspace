@@ -1,5 +1,5 @@
 // The MCP Apps host bridge, pure part: validation and decisions, no DOM and no network, so node can test it
-// (desktop/web/tests via scripts/tests/desktop_bridge.test.mjs). bridge.js does the iframe and the I/O.
+// (test/bridge.test.mjs). bridge.js does the iframe and the I/O.
 // Spec: modelcontextprotocol/ext-apps, specification/2026-01-26/apps.mdx (SEP-1865). Notes: docs/mcp-apps-host-notes.md.
 
 export const APP_MIME = 'text/html;profile=mcp-app';
@@ -145,7 +145,7 @@ export function styleVariables(read) {
 export function hostContext({ theme = 'light', dims, styles, toolInfo, locale, timeZone } = {}) {
   const ctx = { theme, displayMode: 'inline', availableDisplayModes: ['inline'],
                 containerDimensions: dims || { maxHeight: 800, maxWidth: 1200 },
-                platform: 'web', userAgent: 'substrate-desktop/0.2.0' };
+                platform: 'web', userAgent: 'viewspace/0.2.0' };
   if (styles && isObj(styles.variables) && Object.keys(styles.variables).length) ctx.styles = { variables: { ...styles.variables } };
   if (toolInfo) ctx.toolInfo = toolInfo;
   if (locale) ctx.locale = locale;

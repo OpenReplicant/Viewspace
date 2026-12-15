@@ -1,0 +1,81 @@
+# Viewspace behind Caddy: the desktop's origin and its sandbox origin. Two origins, because an MCP Apps web host must
+# run views behind a sandbox proxy on another origin. Both bind to loopback only.
+#
+# Set by whoever runs it (the defaults in braces):
+#   VIEWSPACE_PORT {8100}, VIEWSPACE_SANDBOX_PORT {8101}  the two origins' ports
+#   VIEWSPACE_WEB {/srv/web}   this repository's web/ (read-only)
+#   VIEWSPACE_GEN {/srv/gen}   the composition's files: config.json, servers.json, apps.json (README) and servers.caddy,
+#                              one line per MCP server, `import mcp NAME HOST:PORT` (may be empty)
+#   VIEWSPACE_FRAME_SRC        the web UIs' origins (apps.json), space-separated, for the page's frame-src
+{
+	admin off
+	auto_https off
+	persist_config off
+}
+
+# /mcp/<name>/* -> the server at /*  (an MCP SDK's endpoint is /mcp, so /mcp/<name>/mcp -> upstream /mcp).
+#  - header_up Host: the MCP SDKs answer 421 to a Host that is not localhost (DNS-rebinding protection), so the
+#    upstream sees its own address, not the browser's.
+#  - flush_interval -1: Server-Sent Events are written through at once.
+(mcp) {
+	handle_path /mcp/{args[0]}/* {
+		reverse_proxy {args[1]} {
+			header_up Host {upstream_hostport}
+			flush_interval -1
+		}
+	}
+}
+
+http://:{$VIEWSPACE_PORT:8100} {
+	bind 127.0.0.1
+
+	header {
+		# What web/ needs and nothing more: no inline script or style, frames only from the sandbox origin (the
+		# servers' views) and from the web UIs it opens as windows. Same as dev/serve.py's.
+		Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-src http://127.0.0.1:{$VIEWSPACE_SANDBOX_PORT:8101} {$VIEWSPACE_FRAME_SRC}; object-src 'none'; base-uri 'none'; form-action 'none'"
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
+		Cache-Control no-store
+		-Server
+	}
+
+	import {$VIEWSPACE_GEN:/srv/gen}/servers.caddy
+
+	@generated path /config.json /servers.json /apps.json
+	handle @generated {
+		root * {$VIEWSPACE_GEN:/srv/gen}
+		file_server
+	}
+	handle {
+		root * {$VIEWSPACE_WEB:/srv/web}
+		file_server
+	}
+}
+
+# The sandbox proxy origin: only the four files the proxy needs. No Content-Security-Policy header here: the proxy's
+# inner frame inherits a page CSP, which would stop a view's own scripts; each view's CSP is a <meta> the proxy sets
+# from the view's declared _meta.ui.csp.
+http://:{$VIEWSPACE_SANDBOX_PORT:8101} {
+	bind 127.0.0.1
+
+	header {
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
+		Cache-Control no-store
+		-Server
+	}
+
+	@proxy path /sandbox.html /sandbox.js /sandbox.css /js/bridge-core.js
+	handle @proxy {
+		root * {$VIEWSPACE_WEB:/srv/web}
+		file_server
+	}
+	handle / {
+		rewrite * /sandbox.html
+		root * {$VIEWSPACE_WEB:/srv/web}
+		file_server
+	}
+	handle {
+		respond "not found" 404
+	}
+}
