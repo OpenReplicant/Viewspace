@@ -88,6 +88,7 @@
       </section>
       <section>
         <h3>Windows</h3>
+        <p>Windows are Dockview's groups and panels (<a href="https://dockview.dev/docs/" target="_blank" rel="noopener noreferrer">Dockview's docs</a>).</p>
         <div class="fields">
           <label for="set-new">A new window opens</label>
           <select id="set-new" x-model="newWindows" @change="changeSettings">
@@ -127,7 +128,7 @@
     <div class="dev-body">
       <section>
         <h3>Layout</h3>
-        <p>The workspace as Dockview JSON. An agent may propose one; Apply uses it here.</p>
+        <p>The workspace as Dockview JSON (<a href="https://dockview.dev/docs/core/state/save/" target="_blank" rel="noopener noreferrer">its format</a>, <a href="https://dockview.dev/docs/api/dockview/options/" target="_blank" rel="noopener noreferrer">its options</a>; Dockview 8.6.2). An agent may propose one; Apply uses it here.</p>
         <textarea aria-label="Layout JSON" spellcheck="false" x-model="layoutText"></textarea>
         <div class="row">
           <button type="button" class="btn" @click="showLayout">Show current</button>
