@@ -175,6 +175,20 @@ func TestWebIsEmbedded(t *testing.T) {
 	}
 }
 
+// The window layer (#dock) lets clicks through to the home screen under it and takes them back only on Dockview's own
+// parts. The views' frames are not inside those: Dockview draws a panel kept in place ('always') in a layer of its own,
+// .dv-render-overlay, which must take clicks too, or no view can be clicked.
+func TestViewsTakeClicks(t *testing.T) {
+	css := read(t, "web/style.css")
+	if !regexp.MustCompile(`#dock\s*\{[^}]*pointer-events:\s*none`).MatchString(css) {
+		return // the window layer takes clicks itself: nothing to give back
+	}
+	m := regexp.MustCompile(`(?m)^([^{}]*#dock \.dv-groupview[^{}]*)\{[^}]*pointer-events:\s*auto`).FindStringSubmatch(css)
+	if m == nil || !strings.Contains(m[1], "#dock .dv-render-overlay") {
+		t.Error("web/style.css: #dock turns clicks off, but the rule that gives them back does not include #dock .dv-render-overlay (where the views are drawn)")
+	}
+}
+
 func TestBridge(t *testing.T) {
 	node, err := exec.LookPath("node")
 	if err != nil {

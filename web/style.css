@@ -236,7 +236,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .body { flex: 1; display: flex; min-height: 0; }
 .work { position: relative; flex: 1; min-width: 0; background: var(--s-desktop); }
 #dock { position: absolute; inset: 0; z-index: 1; pointer-events: none; }
-#dock .dv-groupview, #dock .dv-resize-container, #dock .dv-sash, #dock.dragging, #dock.dragging * { pointer-events: auto; }
+#dock .dv-groupview, #dock .dv-render-overlay, #dock .dv-resize-container, #dock .dv-sash, #dock.dragging, #dock.dragging * { pointer-events: auto; }
 .home { position: absolute; inset: 0; z-index: 0; overflow: auto; padding: var(--s-space-7) var(--s-space-5); }
 .home-inner { max-width: 1040px; margin: 0 auto; }
 .home h1 { font-size: var(--font-heading-2xl-size); line-height: var(--font-heading-2xl-line-height); letter-spacing: -0.01em; }
