@@ -144,6 +144,14 @@ path "secret/data/viewspace/*" { capabilities = ["read"] }
 
 `VIEWSPACE_OPENBAO_ADDR` may be `https`; it serves plain HTTP itself.
 
+A web UI that signs in with OpenID Connect itself (Grafana, Gitea, Forgejo, ...) needs no stored credential: the
+desktop's sign-in can be its login provider through Dex's [authproxy connector](https://dexidp.io/docs/connectors/authproxy/),
+which takes the user from a header set by the proxy in front of Dex. Caddy already does what that connector asks of the
+proxy: it signs the user in, passes their name (an email, which the apps' accounts are made from, so it stays stable)
+and strips the header a client sends. Dex would be one more route under `authorize`, on its callback path. Not built: it
+waits for the first such web UI. Dex is then downstream of the portal, so the same Dex cannot also be the `sso` provider
+(each would send the browser to the other); the connector is experimental in Dex and has no refresh tokens.
+
 ### Caddy with the plugins
 
 `portal`, `sso` and files (below) need Caddy with caddy-security and caddy-webdav, built by `caddy/Containerfile`
@@ -238,5 +246,5 @@ without node) and, with `VIEWSPACE_MCP_PYTHON` set to a Python with `mcp` 2.x, t
 Viewspace's own MCP endpoint, so agents work with the desktop as people do: its windows and layout, its server, the
 parts' settings (each part's settings stay in its own view; the desktop may answer some of their events with its own UI).
 Likely a small Go program (`cmd/`) that serves MCP over Streamable HTTP, proxied by Caddy like any other server
-(`import mcp viewspace ...`), so Caddy stays its stock image; a Caddy module is the other way. Layouts (tiling, floating,
-phone) as a person's choice: Dockview has all three.
+(`import mcp viewspace ...`), so it needs no Caddy module. A phone layout, as a person's choice beside the desktop's
+floating and docked windows.
