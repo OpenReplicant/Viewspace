@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { classify, viewUri, visibleToApp, cleanCsp, buildCsp, injectCsp, allowAttribute, safeLink, fromView,
          cleanOrigin, cleanSandbox, judgeViewMessage, hostContext, styleVariables, STYLE_VARIABLES } from '../web/js/bridge-core.js';
-import { layoutProblems, placeNewView, MIN_SIZE, FLOAT_SIZE } from '../web/js/layout.js';
+import { layoutProblems, placeNewView, floatBounds, MIN_SIZE, FLOAT_SIZE, CASCADE } from '../web/js/layout.js';
 import { cleanSettings, resolveTheme, dockOptions, DEFAULTS } from '../web/js/settings.js';
 import { parseSse, McpClient } from '../web/js/mcp-client.js';
 
@@ -135,13 +135,20 @@ assert.match(layoutProblems({ ...two, popoutGroups: [{}] }).join(), /popout/);
 assert.match(layoutProblems({ grid: { root: { type: 'branch', data: [leaf(['zz'], 700)] }, width: 700, height: 500, orientation: 'HORIZONTAL' }, panels }).join(), /not in panels/);
 for (const bad of [null, [], {}, { grid: {} }]) assert.ok(layoutProblems(bad).length, JSON.stringify(bad));
 // a new view fills the workspace, the second splits beside it, later ones are tabs in the active group
-assert.deepEqual(placeNewView([], null), {});
-assert.deepEqual(placeNewView(['1'], '1'), { position: { referenceGroup: '1', direction: 'right' } });
-assert.deepEqual(placeNewView(['1', '2'], '1'), { position: { referenceGroup: '1', direction: 'within' } });
-assert.deepEqual(placeNewView(['1', '2'], null), { position: { referenceGroup: '2', direction: 'within' } });
+assert.deepEqual(placeNewView([], null, 'split-then-tabs'), {});
+assert.deepEqual(placeNewView(['1'], '1', 'split-then-tabs'), { position: { referenceGroup: '1', direction: 'right' } });
+assert.deepEqual(placeNewView(['1', '2'], '1', 'split-then-tabs'), { position: { referenceGroup: '1', direction: 'within' } });
+assert.deepEqual(placeNewView(['1', '2'], null, 'split-then-tabs'), { position: { referenceGroup: '2', direction: 'within' } });
 assert.deepEqual(placeNewView(['1'], '1', 'tabs'), { position: { referenceGroup: '1', direction: 'within' } });
 assert.deepEqual(placeNewView(['1', '2'], '1', 'split'), { position: { referenceGroup: '1', direction: 'right' } });
-assert.deepEqual(placeNewView([], null, 'floating'), { floating: FLOAT_SIZE });
+// floating, the default: cascading windows, kept inside the work area
+const area = { width: 1500, height: 800 };
+assert.deepEqual(placeNewView([], null, undefined, true, 0, area), { floating: { position: { left: 24, top: 16 }, width: 900, height: 560 } });
+assert.deepEqual(placeNewView(['1'], '1', 'floating', true, 2, area).floating.position, { left: 24 + 2 * CASCADE.step, top: 16 + 2 * CASCADE.step });
+assert.deepEqual(floatBounds(CASCADE.every, area).position, floatBounds(0, area).position);   // starts again at the top left
+const small = floatBounds(7, { width: 700, height: 450 });   // a small area: no smaller than FLOAT_SIZE allows, inside the area
+assert.ok(small.width >= Math.min(FLOAT_SIZE.width, 700 - 48) && small.position.left + small.width <= 700 && small.position.top + small.height <= 450);
+assert.ok(floatBounds(0, null).width >= MIN_SIZE.width);
 assert.deepEqual(placeNewView(['1'], '1', 'floating', false), { position: { referenceGroup: '1', direction: 'right' } });
 
 // settings: defaults, choices, ranges; what they mean for Dockview

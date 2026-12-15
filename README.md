@@ -7,7 +7,7 @@ A desktop for agent-first work, in one web page with no build step. It opens **w
 - **web UIs**: existing programs' own pages (a terminal, a sessions browser, a database's console), each in a frame on
   its own origin.
 
-Home lists the parts with their windows; a window opens docked in the workspace (Dockview). Viewspace knows no product:
+Home, the desktop, lists the parts with their windows; a window opens over it (Dockview), and a taskbar lists the open ones. Viewspace knows no product:
 the composition that runs it says what its servers and web UIs are, in words, through four files (below).
 
 Origins: the launcher shell, Alpine's CSP build and the window idea come from the Knowledge Kernel's desktop
@@ -156,8 +156,9 @@ must exist: under `portal` and `sso` each user's own (`files/NAME/`, made on fir
 keeps its settings there, in `settings.json`; with files off, in the browser (`localStorage`). `/_session` says which
 sign-in, who, and whether files are on.
 
-Settings (the topbar's Settings; `web/js/settings.js`): appearance (as the system, light, dark), the space between
-windows, where a new window opens (beside the first then as tabs, as a tab, beside, floating), and whether windows may
+Settings (the taskbar's Settings; `web/js/settings.js`): appearance (as the system, light, dark), the space between
+windows, where a new window opens (floating, each a step below the last; or docked: beside the first then as tabs, as a
+tab, beside), and whether windows may
 float, be dragged, and fill the tab bar when alone. The drawer also shows what the server's environment set.
 
 ## Layout of `web/`
@@ -199,18 +200,22 @@ marked `readOnlyHint`, and it needs no arguments; otherwise the view gets an emp
 
 ## The page
 
-A bar along the top (Home, the windows by what they show with their part as a badge, how many servers are running,
-Settings, Developer). With nothing open, the home screen: one card per part (server or web UI) with its status, a line on what it is for, its views as
-buttons and, when it is not running, how to start it. A view opens docked and fills the work area; the second opens beside
-the first, and further ones as tabs in the active group, unless Settings says otherwise. Nothing opens floating by
-default (a person can still drag a tab out).
+A desktop with a taskbar along the bottom: Start (the views to open, and Show the desktop), a button per open window
+with its part as a badge (a click brings it to the front, or minimises it when it is in front), how many servers are
+running, Settings and Developer. The desktop is Home: one card per part (server or web UI) with its status, a line on
+what it is for, its views as buttons and, when it is not running, how to start it. A view opens as a floating window, each
+a step below the last; its title bar has the title and Minimise, Dock, Maximise (fills the work area, over the other
+windows; again to restore) and Close, and it moves by its title bar. Docked windows tile the work area under the floating
+ones, as tabs and splits that a person drags about; their header's Float button floats one again, and they minimise
+together. Settings can open new windows docked instead. Maximise places a floating group through Dockview's component
+(`dock.component.floatingGroups`, 8.6.2), as Dockview's API moves one only by dragging.
 
 ## The layout
 
 Dockview's `toJSON()`, kept in `localStorage` (`viewspace.layout.v2`). In the page: `window.desktop.layout` (read) and `window.desktop.setLayout(json)` (apply); the Developer drawer's
 Layout box does the same by hand, beside the servers and the bridge's log. A layout is applied only if no window in it is
-smaller than 320x200 (checked in the JSON and again once laid out), it has no popout windows and its views are all in panels;
-otherwise the saved one is dropped and the page starts at home. An agent may later propose a layout as that JSON.
+smaller than 320x200 (checked in the JSON, and a docked one again once laid out), it has no popout windows and its views are all in panels;
+otherwise the saved one is dropped and the page starts with no windows. An agent may later propose a layout as that JSON.
 
 ## How an MCP server exposes a view
 

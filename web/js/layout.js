@@ -47,14 +47,30 @@ export function layoutProblems(json) {
   return out;
 }
 
-// Where a newly opened view goes, by the newWindows setting (settings.js). 'split-then-tabs': the first view fills the
-// workspace, the second splits beside it, later ones open as tabs in the active group; 'tabs': always a tab; 'split':
-// always beside; 'floating': over the others (FLOAT_SIZE), or split-then-tabs where floating is off. gridGroups: the
-// ids of the groups docked in the grid (not floating), activeGroup: the active one's id or null. Returns Dockview
-// addPanel options ({position} or {floating}); {} lets it fill the workspace.
+// Where a floating window goes: the nth (0 first) a step below and right of the one before, cascading as on a desktop,
+// at 60% of the work area's width and 70% of its height (no smaller than FLOAT_SIZE when the area allows), kept
+// inside the area; every eighth starts again at the top left. area: {width, height} of the work area, in CSS pixels.
+// Returns Dockview's floating options ({position: {left, top}, width, height}).
 export const FLOAT_SIZE = { width: 640, height: 420 };
-export function placeNewView(gridGroups, activeGroup, mode = 'split-then-tabs', floatingAllowed = true) {
-  if (mode === 'floating' && floatingAllowed) return { floating: { ...FLOAT_SIZE } };
+export const CASCADE = { step: 32, every: 8, left: 24, top: 16 };
+export function floatBounds(n, area) {
+  const aw = Math.max(Number(area && area.width) || 0, MIN_SIZE.width), ah = Math.max(Number(area && area.height) || 0, MIN_SIZE.height);
+  const width = Math.min(aw, Math.max(MIN_SIZE.width, Math.round(aw * 0.6), Math.min(FLOAT_SIZE.width, aw - 2 * CASCADE.left)));
+  const height = Math.min(ah, Math.max(MIN_SIZE.height, Math.round(ah * 0.7), Math.min(FLOAT_SIZE.height, ah - 2 * CASCADE.top)));
+  const k = ((n % CASCADE.every) + CASCADE.every) % CASCADE.every;
+  const left = Math.max(0, Math.min(CASCADE.left + k * CASCADE.step, aw - width));
+  const top = Math.max(0, Math.min(CASCADE.top + k * CASCADE.step, ah - height));
+  return { position: { left, top }, width, height };
+}
+
+// Where a newly opened view goes, by the newWindows setting (settings.js). 'floating' (the default): a window of its
+// own over the others (floatBounds; floatingCount: how many float now, area: the work area), or split-then-tabs where
+// floating is off; 'split-then-tabs': the first view fills the workspace, the second splits beside it, later ones open
+// as tabs in the active group; 'tabs': always a tab; 'split': always beside. gridGroups: the ids of the groups docked
+// in the grid (not floating), activeGroup: the active one's id or null. Returns Dockview addPanel options ({position}
+// or {floating}); {} lets it fill the workspace.
+export function placeNewView(gridGroups, activeGroup, mode = 'floating', floatingAllowed = true, floatingCount = 0, area = null) {
+  if (mode === 'floating' && floatingAllowed) return { floating: floatBounds(floatingCount, area) };
   if (!gridGroups.length) return {};
   const ref = gridGroups.includes(activeGroup) ? activeGroup : gridGroups[gridGroups.length - 1];
   const direction = mode === 'tabs' ? 'within' : mode === 'split' ? 'right' : gridGroups.length === 1 ? 'right' : 'within';
