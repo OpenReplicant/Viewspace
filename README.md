@@ -90,9 +90,11 @@ otherwise) and `scripts/tests/desktop_bridge.test.mjs` (node: the bridge's decis
 
 ## With Caddy, and the browser check
 
-`scripts/desktop.sh [ROOT]` starts the products' MCP servers (`--http` on 127.0.0.1:8801-8803) the way `start.sh` configures them
-for the agent, then Caddy (`deploy/caddy/Caddyfile`, compose profile `desktop`, on the host network), and prints the URL;
-Ctrl-C stops all of it. `DESKTOP_DEV=1` runs the products from the sibling folders instead of the commits `repos.yaml` pins; `DESKTOP_FIXTURE=1` adds the fixture server. Generated `config.json` and `servers.json` come from
+`scripts/start.sh [ROOT]` (and `scripts/desktop.sh [ROOT]`, the same without the agent in the terminal) brings up compose's
+desktop services for ROOT (S-269): Cascode's and graphboard's MCP servers (`--http` on 127.0.0.1:8801-8802), the agent's
+environments (8805), Caddy (`deploy/caddy/Caddyfile`, on the host network); the Morphogen view is ROOT's judge (8095).
+It prints the URL; `scripts/down.sh` stops it. `DESKTOP_FIXTURE=1` adds the fixture server. A product is tried before
+its pin moves by moving the pin on a branch. Generated `config.json` and `servers.json` come from
 `.state/desktop/`, so the committed ones only serve `serve.py`.
 
 `scripts/tests/desktop_e2e.sh` (not in `test.sh`: it needs containers) starts `desktop.sh` over a scratch root, runs
