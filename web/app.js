@@ -31,11 +31,13 @@ const START_HINT = 'Start it with scripts/desktop.sh, which starts all three pro
 const APPS = {
   agent: { title: 'Agent', window: 'Terminal',
            about: 'The agent you talk to, in its terminal: the same session as the terminal scripts/start.sh opened, so both are one conversation. Shown once start.sh has started it.' },
+  cloudcli: { title: 'CloudCLI', window: 'Sessions',
+              about: 'The agent\'s sessions to read: each conversation with its tool calls, model and tokens, and its folder. Read only: talk to the agent in its Terminal. Create its one account the first time.' },
   cognee: { title: 'Cognee', window: 'Cognee',
             about: 'The memory engine\'s own UI: its datasets, graph and search. Sign in as default_user@example.com with COGNEE_PASSWORD.' },
 };
 // The cards' order on Home; parts not named here follow.
-const ORDER = ['agent', 'cascode', 'graphboard', 'cognee', 'morphogen'];
+const ORDER = ['agent', 'cloudcli', 'cascode', 'graphboard', 'cognee', 'morphogen'];
 const rank = n => { const i = ORDER.indexOf(n); return i < 0 ? ORDER.length : i; };
 
 const servers = new Map();   // name -> {name, title, about, viewTitles, client, ready, views, tools, state, error}

@@ -1,7 +1,7 @@
 # Substrate's desktop
 
 A static web app (no build step) that opens **windows** (S-271): existing web UIs listed in `apps.json` (`[{name, url,
-title?, about?}]`; the agent's terminal and Cognee's UI), each its own page in a frame on its own origin, and the
+title?, about?}]`; the agent's terminal, its sessions in CloudCLI and Cognee's UI), each its own page in a frame on its own origin, and the
 products' views, as an **MCP Apps host**. For those it connects to each product's MCP server
 over Streamable HTTP (same origin), shows their `ui://` views on a home screen, and opens each view docked in a Dockview
 panel as a sandboxed iframe. Plan: `docs/desktop-plan.md` (D3). What a host must do: `docs/mcp-apps-host-notes.md`.
