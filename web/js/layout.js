@@ -5,7 +5,7 @@
 import { isObj } from './bridge-core.js';
 
 // v2: v1 layouts were all floating windows (the old default); they are dropped rather than restored.
-export const LAYOUT_KEY = 'substrate.desktop.layout.v2';
+export const LAYOUT_KEY = 'viewspace.layout.v2';
 // Smallest sizes a restored group may have, in CSS pixels: below these a view is unreadable.
 export const MIN_SIZE = { width: 320, height: 200 };
 

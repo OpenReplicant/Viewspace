@@ -1,19 +1,19 @@
 #!/usr/bin/env python3
-"""A development server for the desktop, so it works without Caddy (D3). Standard library only.
+"""A development server for the desktop, so it works without Caddy. Standard library only.
 
-    python3 desktop/dev/serve.py --server fixture=8101 [--server cascode=8102 ...] [--port 8080] [--sandbox-port 8081]
+    python3 dev/serve.py --server fixture=8101 [--server cascode=8102 ...] [--port 8080] [--sandbox-port 8081]
 
-  http://127.0.0.1:8080/                 the desktop (desktop/web/), with the strict Content-Security-Policy
+  http://127.0.0.1:8080/                 the desktop (web/), with the strict Content-Security-Policy
   http://127.0.0.1:8080/mcp/<name>/...   proxied to http://127.0.0.1:<port>/... (streams Server-Sent Events)
   http://127.0.0.1:8081/                 the sandbox origin: only sandbox.html, sandbox.js, sandbox.css, js/bridge-core.js
   /config.json                           the file's, with sandboxOrigin filled in as the sandbox port when it is empty
                                          (and agentRoot from --root)
-  /servers.json                          the file's, or, when --server is given, one entry per --server
-  /apps.json                             one entry per --app NAME=URL (a web UI the desktop opens as a window; S-271),
+  /servers.json                          the file's, or, when --server is given, one entry per --server (with the
+                                         file's words for a name it has)
+  /apps.json                             one entry per --app NAME=URL (a web UI the desktop opens as a window),
                                          each URL's origin allowed in the page's frame-src
 
-Two ports are two origins, which is what the MCP Apps sandbox proxy needs. Caddy does this in D4 (one site, one
-hostname for the sandbox). Binds to loopback only.
+Two ports are two origins, which is what the MCP Apps sandbox proxy needs. The Caddyfile does the same with Caddy. Binds to loopback only.
 """
 from __future__ import annotations
 
@@ -40,7 +40,7 @@ def csp(sandbox_origin: str, frames: str = "") -> str:
 
 def make_handler(role: str, ctx: dict):
     class Handler(BaseHTTPRequestHandler):
-        server_version = "substrate-desktop-dev"
+        server_version = "viewspace-dev"
 
         def log_message(self, fmt, *args):   # one quiet line per request
             print(f"[{role}] {self.address_string()} {fmt % args}", flush=True)
@@ -81,7 +81,8 @@ def make_handler(role: str, ctx: dict):
                     cfg["agentRoot"] = ctx["root"]
                 body = json.dumps(cfg).encode()
             if role == "desktop" and path == "/servers.json" and ctx["servers"]:
-                body = json.dumps([{"name": n, "url": f"/mcp/{n}/mcp"} for n in ctx["servers"]]).encode()
+                words = {s["name"]: s for s in json.loads(body)}
+                body = json.dumps([{**words.get(n, {}), "name": n, "url": f"/mcp/{n}/mcp"} for n in ctx["servers"]]).encode()
             frames = " ".join(f"{urlsplit(u).scheme}://{urlsplit(u).netloc}" for u in ctx["apps"].values())
             extra = {"Content-Security-Policy": csp(self.sandbox_origin(), frames)} if role == "desktop" and f.suffix == ".html" else {}
             self.send_bytes(200, body, TYPES.get(f.suffix, "application/octet-stream"), extra)

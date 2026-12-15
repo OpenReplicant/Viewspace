@@ -1,0 +1,207 @@
+package viewspace
+
+// The page's static checks, offline: vendored files match their README hashes and licences, the committed JSON files
+// parse, the pages have no inline script or style (their CSP is `script-src 'self'; style-src 'self'`), every page
+// script is a same-origin file, the Caddyfile and dev/serve.py agree on the policy and the sandbox's files; then the
+// bridge's node test (skipped without node) and the fixture server in process (VIEWSPACE_MCP_PYTHON, a Python with
+// mcp 2.x; skipped without it).
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"io/fs"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+)
+
+func read(t *testing.T, path string) string {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+func TestVendoredFilesMatchTheirHashes(t *testing.T) {
+	readme := read(t, "web/vendor/README.md")
+	found := regexp.MustCompile("`([^`]+\\.(?:js|css))`.*?`([0-9a-f]{64})`").FindAllStringSubmatch(readme, -1)
+	if len(found) != 3 {
+		t.Fatalf("want 3 hashed files in web/vendor/README.md, found %d", len(found))
+	}
+	for _, m := range found {
+		sum := sha256.Sum256([]byte(read(t, filepath.Join("web/vendor", m[1]))))
+		if got := hex.EncodeToString(sum[:]); got != m[2] {
+			t.Errorf("%s: sha256 %s, README says %s", m[1], got, m[2])
+		}
+	}
+	for _, lic := range []string{"dockview-LICENSE.md", "alpine-LICENSE.md"} {
+		if s := read(t, filepath.Join("web/vendor", lic)); !strings.Contains(s[:min(40, len(s))], "MIT License") {
+			t.Errorf("%s is not the MIT licence", lic)
+		}
+	}
+}
+
+func TestCommittedJSONParses(t *testing.T) {
+	var servers []map[string]any
+	if err := json.Unmarshal([]byte(read(t, "web/servers.json")), &servers); err != nil || len(servers) == 0 {
+		t.Fatalf("web/servers.json: %v (%d servers)", err, len(servers))
+	}
+	name := regexp.MustCompile(`^[a-z0-9-]+$`)
+	seen := map[string]bool{}
+	for _, s := range servers {
+		n, _ := s["name"].(string)
+		u, _ := s["url"].(string)
+		if !name.MatchString(n) || !strings.HasPrefix(u, "/mcp/") || seen[n] {
+			t.Errorf("bad server entry %v", s)
+		}
+		seen[n] = true
+	}
+	var config map[string]any
+	if err := json.Unmarshal([]byte(read(t, "web/config.json")), &config); err != nil {
+		t.Fatal(err)
+	}
+	known := []string{"sandboxOrigin", "agentRoot", "title", "lede", "startHint", "order"}
+	for k := range config {
+		if !slices.Contains(known, k) {
+			t.Errorf("web/config.json: unknown key %q", k)
+		}
+	}
+}
+
+var (
+	tagRe  = regexp.MustCompile(`(?s)<([a-zA-Z][a-zA-Z0-9-]*)((?:[^>"']|"[^"]*"|'[^']*')*)>`)
+	attrRe = regexp.MustCompile(`(?:^|\s)([^\s=/>"']+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?`)
+)
+
+func TestPagesHaveNoInlineScriptOrStyle(t *testing.T) {
+	for _, page := range []string{"index.html", "sandbox.html"} {
+		scripts := 0
+		for _, tag := range tagRe.FindAllStringSubmatch(read(t, filepath.Join("web", page)), -1) {
+			el := strings.ToLower(tag[1])
+			attrs := map[string]string{}
+			for _, a := range attrRe.FindAllStringSubmatch(tag[2], -1) {
+				attrs[strings.ToLower(a[1])] = a[2] + a[3] + a[4]
+			}
+			if el == "style" {
+				t.Errorf("%s: <style>", page)
+			}
+			if el == "script" {
+				src, ok := attrs["src"]
+				if !ok {
+					t.Errorf("%s: inline <script>", page)
+					continue
+				}
+				scripts++
+				if regexp.MustCompile(`^([a-z]+:|//)`).MatchString(src) {
+					t.Errorf("%s: script from elsewhere: %s", page, src)
+				} else if _, err := os.Stat(filepath.Join("web", src)); err != nil {
+					t.Errorf("%s: script %s: %v", page, src, err)
+				}
+			}
+			for k := range attrs {
+				if k == "style" || (strings.HasPrefix(k, "on") && k != "only") {
+					t.Errorf("%s: <%s %s>", page, el, k)
+				}
+			}
+		}
+		if scripts == 0 {
+			t.Errorf("%s has no script", page)
+		}
+	}
+}
+
+func TestScriptsLoadOnlyLocalModules(t *testing.T) {
+	files, _ := filepath.Glob("web/*.js")
+	more, _ := filepath.Glob("web/js/*.js")
+	imp := regexp.MustCompile(`from\s+['"]([^'"]+)['"]`)
+	for _, f := range append(files, more...) {
+		s := read(t, f)
+		for _, m := range imp.FindAllStringSubmatch(s, -1) {
+			if !strings.HasPrefix(m[1], "./") && !strings.HasPrefix(m[1], "../") {
+				t.Errorf("%s imports %s", f, m[1])
+			} else if _, err := os.Stat(filepath.Join(filepath.Dir(f), m[1])); err != nil {
+				t.Errorf("%s imports %s: %v", f, m[1], err)
+			}
+		}
+		if strings.Contains(s, "eval(") || strings.Contains(s, "innerHTML") {
+			t.Errorf("%s uses eval or innerHTML", f)
+		}
+	}
+	if strings.Contains(read(t, "web/sandbox.js"), "allow-same-origin") {
+		t.Error("the inner view frame must never get allow-same-origin")
+	}
+}
+
+// The Caddyfile and dev/serve.py serve the same page the same way.
+func TestCaddyAndTheDevServerAgree(t *testing.T) {
+	caddy, dev := read(t, "Caddyfile"), read(t, "dev/serve.py")
+	// the policy, in the pieces dev/serve.py writes it in (its frame-src is filled in per request)
+	policy := []string{"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; ",
+		"frame-src ", "; object-src 'none'; base-uri 'none'; form-action 'none'"}
+	for name, s := range map[string]string{"Caddyfile": caddy, "dev/serve.py": dev} {
+		for _, piece := range policy {
+			if !strings.Contains(s, piece) {
+				t.Errorf("%s does not send the page's policy: no %q", name, piece)
+			}
+		}
+		if strings.Contains(s, "unsafe-eval") {
+			t.Errorf("%s allows unsafe-eval", name)
+		}
+	}
+	m := regexp.MustCompile(`@proxy path ([^\n]+)`).FindStringSubmatch(caddy)
+	if m == nil {
+		t.Fatal("Caddyfile: no @proxy matcher")
+	}
+	var got, want []string
+	for _, p := range strings.Fields(m[1]) {
+		got = append(got, strings.TrimPrefix(p, "/"))
+	}
+	for _, f := range SandboxFiles {
+		want = append(want, f)
+		if !strings.Contains(dev, `"/`+f+`"`) {
+			t.Errorf("dev/serve.py's sandbox does not serve %s", f)
+		}
+	}
+	slices.Sort(got)
+	slices.Sort(want)
+	if !slices.Equal(got, want) {
+		t.Errorf("Caddyfile's sandbox serves %v, want %v", got, want)
+	}
+}
+
+func TestWebIsEmbedded(t *testing.T) {
+	for _, f := range append([]string{"index.html", "app.js", "vendor/dockview-8.6.2.css"}, SandboxFiles...) {
+		if _, err := fs.Stat(Web, f); err != nil {
+			t.Error(err)
+		}
+	}
+}
+
+func TestBridge(t *testing.T) {
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("no node")
+	}
+	out, err := exec.Command(node, "test/bridge.test.mjs").CombinedOutput()
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+}
+
+func TestFixtureServer(t *testing.T) {
+	py := os.Getenv("VIEWSPACE_MCP_PYTHON")
+	if py == "" {
+		t.Skip("set VIEWSPACE_MCP_PYTHON to a Python with mcp 2.x")
+	}
+	out, err := exec.Command(py, "-I", "dev/check_fixture.py").CombinedOutput()
+	if err != nil || !strings.Contains(string(out), "fixture: ok") {
+		t.Fatalf("%v\n%s", err, out)
+	}
+}

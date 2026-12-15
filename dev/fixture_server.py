@@ -1,6 +1,6 @@
-"""A tiny MCP server with one ui:// view, for developing and testing the desktop (D3).
+"""A tiny MCP server with one ui:// view, for developing and testing Viewspace.
 
-    "/home/pete/Projects/Dual-Process Harness/.venv/bin/python" desktop/dev/fixture_server.py --port 8101
+    PYTHON_WITH_MCP dev/fixture_server.py --port 8101   # a Python with mcp 2.x
 
 It serves Streamable HTTP at /mcp. The view (ui://fixture/echo.html) is an HTML page that asks its host to call the
 `shout` tool and shows the result. `shout` is visible to the app only; `hello` links the view and is read-only,

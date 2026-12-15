@@ -1,5 +1,3 @@
 [
-  {"name": "cascode", "title": "Cascode", "url": "/mcp/cascode/mcp"},
-  {"name": "graphboard", "title": "graphboard", "url": "/mcp/graphboard/mcp"},
-  {"name": "morphogen", "title": "Morphogen", "url": "/mcp/morphogen/mcp"}
+  {"name": "fixture", "title": "Fixture", "about": "A test server with one view (dev/fixture_server.py).", "url": "/mcp/fixture/mcp"}
 ]
