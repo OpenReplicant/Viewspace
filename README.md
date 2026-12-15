@@ -22,6 +22,7 @@ Behind Caddy (`Caddyfile`; the variables it reads are at its top):
 ```sh
 mkdir -p gen && cp web/config.json web/servers.json gen/ && echo '[]' > gen/apps.json
 echo 'import mcp fixture 127.0.0.1:8102' > gen/servers.caddy     # one line per MCP server
+: > gen/apps.caddy                                            # one line per web UI it serves (may be empty)
 VIEWSPACE_WEB=$PWD/web VIEWSPACE_GEN=$PWD/gen caddy run --config Caddyfile   # :8100, the sandbox origin :8101
 ```
 
@@ -50,6 +51,28 @@ Caddy serves these four from `VIEWSPACE_GEN` (the committed `web/` copies only s
 - `apps.json`: `[{name, url, title?, window?, about?}]`: the web UIs, each `url` on its own origin; `window` is the
   window's name (default the title). Their origins go in `VIEWSPACE_FRAME_SRC` for the page's `frame-src`.
 - `servers.caddy`: one `import mcp NAME HOST:PORT` per server in `servers.json`.
+- `apps.caddy`: one `import app NAME PORT HOST:PORT` per web UI this Caddy serves on `127.0.0.1:PORT` (its `url` in
+  `apps.json`), so that it may be framed and signed in (below); may be empty. A web UI that allows the desktop's frame
+  and needs no sign-in may be listed in `apps.json` alone.
+
+## Signing in
+
+One sign-in for the desktop and every web UI it serves, with stock Caddy only (no single sign-on needed from the web UIs):
+
+1. A user opens `/_signin` on the desktop's origin and gives a name and password (the browser's own prompt, checked
+   against the bcrypt hashes in `VIEWSPACE_ACCOUNTS`).
+2. The browser is given that user's key (`VIEWSPACE_KEYS`): random, made by whoever runs Caddy (best, at each start),
+   known only to this server, in the cookie `viewspace_key` (HttpOnly: no page script reads it; SameSite=Strict: no
+   other site's request carries it). Cookies are per host, not per port, so the web UIs' origins get it too; a program
+   on the host never has it.
+3. A request to a web UI (`import app`) carrying a key gets that user's credential for it (`VIEWSPACE_LOGINS`,
+   `KEY/APP "CREDENTIAL"`, the whole `Authorization` value: `Basic ...`, `Bearer ...`) and loses the cookie; one
+   without gets the web UI's own sign-in.
+
+Give the three by environment, never in a file: they are secrets. What one browser on a host may still do: every web
+page served from `127.0.0.1` sees the cookie, whatever its port; a web UI of its own host name (`NAME.localhost`)
+would not. A more mature way, later: an identity-aware proxy (Keycloak; a Caddy auth module) signs users in, and
+credentials come from a secret store when needed; the web UIs' side stays as it is. `dev/serve.py` has no sign-in.
 
 ## Layout of `web/`
 

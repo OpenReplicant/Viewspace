@@ -205,3 +205,18 @@ func TestFixtureServer(t *testing.T) {
 		t.Fatalf("%v\n%s", err, out)
 	}
 }
+
+// Signing in: the key's cookie stays out of scripts and other sites' requests, and never reaches a web UI.
+func TestSigningInKeepsTheKeyInCaddy(t *testing.T) {
+	caddy := read(t, "Caddyfile")
+	for _, want := range []string{
+		`Set-Cookie "viewspace_key={viewspace_key}; Path=/; HttpOnly; SameSite=Strict"`,
+		`header_up Cookie "viewspace_key=[^;]*;? ?" ""`,
+		"import {$VIEWSPACE_GEN:/srv/gen}/apps.caddy",
+		"header_down -X-Frame-Options",
+	} {
+		if !strings.Contains(caddy, want) {
+			t.Errorf("Caddyfile: no %q", want)
+		}
+	}
+}
