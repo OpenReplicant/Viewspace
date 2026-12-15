@@ -1,0 +1,28 @@
+# VIEWSPACE_SIGNIN=portal: caddy-security's sign-in page (Containerfile), with one local user. Its users file and the
+# key that signs its session tokens are the server's: VIEWSPACE_STATE {/data/viewspace} must be writable.
+#   VIEWSPACE_USER {owner}, VIEWSPACE_PASSWORD   the user and their password (a secret: environment only)
+#   VIEWSPACE_TOKEN_SECRET                        signs the session tokens (a secret, 32 characters or more)
+# authorize runs before every handle of the desktop's site (Caddyfile, signin_portal)
+order authorize before basic_auth
+security {
+	local identity store users {
+		realm local
+		path {$VIEWSPACE_STATE:/data/viewspace}/users.json
+		user {$VIEWSPACE_USER:owner} {
+			email {$VIEWSPACE_USER:owner}@localhost
+			password "{env.VIEWSPACE_PASSWORD}" overwrite
+			roles authp/admin authp/user
+		}
+	}
+	authentication portal viewspace {
+		crypto default token lifetime 86400
+		crypto key sign-verify {env.VIEWSPACE_TOKEN_SECRET}
+		enable identity store users
+		cookie insecure on
+	}
+	authorization policy viewspace {
+		set auth url /auth/
+		crypto key verify {env.VIEWSPACE_TOKEN_SECRET}
+		allow roles authp/admin authp/user
+	}
+}

@@ -1,7 +1,8 @@
 <!doctype html>
 <!-- Viewspace. Home lists the parts with their windows: MCP servers' ui:// views (an MCP Apps host: each a sandboxed
      iframe on the sandbox origin, config.json) and the web UIs of apps.json (each its own page in a frame); a window opens
-     docked in the workspace (Dockview). The Developer drawer holds the layout JSON and the bridge's log.
+     docked in the workspace (Dockview). The Settings drawer holds the desktop's settings (js/settings.js) and what the
+     server says about signing in; the Developer drawer holds the layout JSON and the bridge's log.
      No inline script or style: the page's CSP is `script-src 'self'; style-src 'self'` (README). Alpine's CSP build,
      Dockview and the launcher idea come from the Knowledge Kernel's desktop shell (Apache-2.0). -->
 <html lang="en">
@@ -25,7 +26,9 @@
   </nav>
   <span class="spacer"></span>
   <span class="health" :title="healthTip"><span class="dot" :class="healthClass"></span><span class="health-text" x-text="healthText"></span></span>
+  <button type="button" class="btn quiet" id="settings-toggle" aria-controls="settings" :aria-expanded="setExpanded" @click="toggleSettings">Settings</button>
   <button type="button" class="btn quiet" id="dev-toggle" aria-controls="dev" :aria-expanded="devExpanded" @click="toggleDev">Developer</button>
+  <a class="btn quiet" href="/auth/logout" x-show="signedIn">Sign out</a>
 </header>
 <p class="alert" role="alert" x-show="hasError" x-text="error"></p>
 <div class="body">
@@ -63,6 +66,58 @@
       </div>
     </section>
   </main>
+  <aside class="dev" id="settings" x-show="setOpen" aria-label="Settings">
+    <div class="dev-head">
+      <h2>Settings</h2>
+      <span class="spacer"></span>
+      <button type="button" class="btn quiet" @click="toggleSettings">Close</button>
+    </div>
+    <div class="dev-body">
+      <section>
+        <h3>Look</h3>
+        <div class="fields">
+          <label for="set-appearance">Appearance</label>
+          <select id="set-appearance" x-model="appearance" @change="changeSettings">
+            <option value="system">As the system</option>
+            <option value="light">Light</option>
+            <option value="dark">Dark</option>
+          </select>
+          <label for="set-gap">Space between windows</label>
+          <span class="pair"><input id="set-gap" type="range" min="0" :max="gapMax" step="2" x-model.number="gap" @change="changeSettings"><span x-text="gapText"></span></span>
+        </div>
+      </section>
+      <section>
+        <h3>Windows</h3>
+        <div class="fields">
+          <label for="set-new">A new window opens</label>
+          <select id="set-new" x-model="newWindows" @change="changeSettings">
+            <option value="split-then-tabs">Beside the first, then as tabs</option>
+            <option value="tabs">As a tab</option>
+            <option value="split">Beside the active one</option>
+            <option value="floating">Floating</option>
+          </select>
+        </div>
+        <div class="checks">
+          <label><input type="checkbox" x-model="floating" @change="changeSettings"> Windows may float (shift-drag a tab)</label>
+          <label><input type="checkbox" x-model="dragging" @change="changeSettings"> Windows and tabs may be dragged</label>
+          <label><input type="checkbox" x-model="singleTab" @change="changeSettings"> A window alone in its group: its tab fills the bar</label>
+        </div>
+        <div class="row">
+          <button type="button" class="btn" @click="resetSettings">Back to the defaults</button>
+          <span class="muted" x-text="settingsNote"></span>
+        </div>
+      </section>
+      <section>
+        <h3>This desktop</h3>
+        <p>Set by the server's environment; the variable is named on each line.</p>
+        <dl class="kv">
+          <template x-for="s in sessionRows" :key="s.name">
+            <div class="kv-row"><dt x-text="s.name"></dt><dd x-text="s.detail"></dd></div>
+          </template>
+        </dl>
+      </section>
+    </div>
+  </aside>
   <aside class="dev" id="dev" x-show="devOpen" aria-label="Developer">
     <div class="dev-head">
       <h2>Developer</h2>

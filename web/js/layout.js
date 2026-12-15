@@ -47,11 +47,16 @@ export function layoutProblems(json) {
   return out;
 }
 
-// Where a newly opened view goes: the first view fills the workspace, the second splits beside it, later ones open as
-// tabs in the active group. gridGroups: the ids of the groups docked in the grid (not floating), activeGroup: the
-// active one's id or null. Returns Dockview addPanel position options, or undefined to let it fill the workspace.
-export function placeNewView(gridGroups, activeGroup) {
-  if (!gridGroups.length) return undefined;
+// Where a newly opened view goes, by the newWindows setting (settings.js). 'split-then-tabs': the first view fills the
+// workspace, the second splits beside it, later ones open as tabs in the active group; 'tabs': always a tab; 'split':
+// always beside; 'floating': over the others (FLOAT_SIZE), or split-then-tabs where floating is off. gridGroups: the
+// ids of the groups docked in the grid (not floating), activeGroup: the active one's id or null. Returns Dockview
+// addPanel options ({position} or {floating}); {} lets it fill the workspace.
+export const FLOAT_SIZE = { width: 640, height: 420 };
+export function placeNewView(gridGroups, activeGroup, mode = 'split-then-tabs', floatingAllowed = true) {
+  if (mode === 'floating' && floatingAllowed) return { floating: { ...FLOAT_SIZE } };
+  if (!gridGroups.length) return {};
   const ref = gridGroups.includes(activeGroup) ? activeGroup : gridGroups[gridGroups.length - 1];
-  return { referenceGroup: ref, direction: gridGroups.length === 1 ? 'right' : 'within' };
+  const direction = mode === 'tabs' ? 'within' : mode === 'split' ? 'right' : gridGroups.length === 1 ? 'right' : 'within';
+  return { position: { referenceGroup: ref, direction } };
 }

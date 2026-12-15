@@ -1,5 +1,5 @@
-/* Viewspace. One theme, light and dark (prefers-color-scheme). The colour, type and radius tokens use the
-   MCP Apps standard variable names (SEP-1865, "Theming"), so the same values are passed to every view in
+/* Viewspace. One theme, light and dark (:root[data-theme]: app.js sets it from Settings or the browser's preference).
+   The colour, type and radius tokens use the MCP Apps standard variable names (SEP-1865, "Theming"), so the same values are passed to every view in
    ui/initialize (hostContext.styles.variables) and views match the desktop. Desktop-only tokens start with --s-. */
 :root {
   color-scheme: light;
@@ -94,53 +94,51 @@
   --s-topbar: 52px;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    color-scheme: dark;
-    --color-background-primary: #181b1f;
-    --color-background-secondary: #111316;
-    --color-background-tertiary: #23272d;
-    --color-background-inverse: #e6e8eb;
-    --color-background-ghost: rgba(230, 232, 235, 0.06);
-    --color-background-info: #0f2e2c;
-    --color-background-danger: #3a1714;
-    --color-background-success: #12301b;
-    --color-background-warning: #33270b;
-    --color-background-disabled: #1f2328;
-    --color-text-primary: #e6e8eb;
-    --color-text-secondary: #bcc3cc;
-    --color-text-tertiary: #969fa9;
-    --color-text-inverse: #111316;
-    --color-text-info: #5cc8bd;
-    --color-text-danger: #ff8a80;
-    --color-text-success: #6bd389;
-    --color-text-warning: #e6b84a;
-    --color-text-disabled: #6b737d;
-    --color-text-ghost: #969fa9;
-    --color-border-primary: #3d444c;
-    --color-border-secondary: #2c3238;
-    --color-border-tertiary: #23272d;
-    --color-border-inverse: #e6e8eb;
-    --color-border-info: #5cc8bd;
-    --color-border-danger: #ff8a80;
-    --color-border-success: #6bd389;
-    --color-border-warning: #e6b84a;
-    --color-border-disabled: #2c3238;
-    --color-ring-primary: #5cc8bd;
-    --color-ring-secondary: #6b737d;
-    --color-ring-inverse: #111316;
-    --color-ring-info: #5cc8bd;
-    --color-ring-danger: #ff8a80;
-    --color-ring-success: #6bd389;
-    --color-ring-warning: #e6b84a;
-    --shadow-hairline: 0 0 0 1px rgba(0, 0, 0, 0.4);
-    --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4);
-    --shadow-md: 0 2px 8px rgba(0, 0, 0, 0.45);
-    --shadow-lg: 0 12px 32px rgba(0, 0, 0, 0.55);
-    --s-accent: #5cc8bd;
-    --s-accent-hover: #7fd8cf;
-    --s-accent-text: #0b1716;
-  }
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --color-background-primary: #181b1f;
+  --color-background-secondary: #111316;
+  --color-background-tertiary: #23272d;
+  --color-background-inverse: #e6e8eb;
+  --color-background-ghost: rgba(230, 232, 235, 0.06);
+  --color-background-info: #0f2e2c;
+  --color-background-danger: #3a1714;
+  --color-background-success: #12301b;
+  --color-background-warning: #33270b;
+  --color-background-disabled: #1f2328;
+  --color-text-primary: #e6e8eb;
+  --color-text-secondary: #bcc3cc;
+  --color-text-tertiary: #969fa9;
+  --color-text-inverse: #111316;
+  --color-text-info: #5cc8bd;
+  --color-text-danger: #ff8a80;
+  --color-text-success: #6bd389;
+  --color-text-warning: #e6b84a;
+  --color-text-disabled: #6b737d;
+  --color-text-ghost: #969fa9;
+  --color-border-primary: #3d444c;
+  --color-border-secondary: #2c3238;
+  --color-border-tertiary: #23272d;
+  --color-border-inverse: #e6e8eb;
+  --color-border-info: #5cc8bd;
+  --color-border-danger: #ff8a80;
+  --color-border-success: #6bd389;
+  --color-border-warning: #e6b84a;
+  --color-border-disabled: #2c3238;
+  --color-ring-primary: #5cc8bd;
+  --color-ring-secondary: #6b737d;
+  --color-ring-inverse: #111316;
+  --color-ring-info: #5cc8bd;
+  --color-ring-danger: #ff8a80;
+  --color-ring-success: #6bd389;
+  --color-ring-warning: #e6b84a;
+  --shadow-hairline: 0 0 0 1px rgba(0, 0, 0, 0.4);
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --shadow-md: 0 2px 8px rgba(0, 0, 0, 0.45);
+  --shadow-lg: 0 12px 32px rgba(0, 0, 0, 0.55);
+  --s-accent: #5cc8bd;
+  --s-accent-hover: #7fd8cf;
+  --s-accent-text: #0b1716;
 }
 
 [x-cloak] { display: none !important; }
@@ -312,3 +310,11 @@ iframe.view-frame { display: block; width: 100%; height: 100%; border: 0; backgr
   .brand-name { display: none; }
   .health .health-text { display: none; }
 }
+
+/* Settings: a form in the drawer (.dev) */
+.fields { display: grid; grid-template-columns: max-content 1fr; gap: var(--s-space-2) var(--s-space-3); align-items: center; font-size: var(--font-text-sm-size); }
+.fields label { color: var(--color-text-secondary); }
+.fields select, .fields input[type="range"] { font: inherit; max-width: 100%; }
+.fields .pair { display: flex; align-items: center; gap: var(--s-space-2); }
+.checks { display: flex; flex-direction: column; gap: var(--s-space-1); font-size: var(--font-text-sm-size); }
+.checks label { display: flex; align-items: center; gap: var(--s-space-2); }

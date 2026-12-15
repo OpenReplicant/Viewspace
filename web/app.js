@@ -2,9 +2,10 @@
 // MCP Apps host shows one. A web UI: an existing program's own page on its own origin (apps.json), shown in a frame as
 // it is. Home shows one card per part with its
 // windows; a window opens docked in the workspace (Dockview), the first filling it, the second split beside it,
-// later ones as tabs. Floating stays available through Dockview's own controls but is never the default. The layout is
-// Dockview's JSON, kept in localStorage and readable/settable as window.desktop.layout (an agent may propose one);
-// the Developer drawer shows it, the servers and the bridge's log. Alpine's CSP build, no inline script or style.
+// later ones as tabs (Settings may change that, and the rest of settings.js). Floating stays available through
+// Dockview's own controls unless Settings turns it off. The layout is Dockview's JSON, kept in localStorage and
+// readable/settable as window.desktop.layout (an agent may propose one); the Developer drawer shows it, the servers
+// and the bridge's log. Alpine's CSP build, no inline script or style.
 // Ported in spirit from the Knowledge Kernel's desktop shell (Apache-2.0).
 //
 // Each server in servers.json is an MCP server on this origin (Streamable HTTP). A view is one of its ui:// resources;
@@ -15,6 +16,7 @@ import { McpClient, APP_MIME } from './js/mcp-client.js';
 import { ViewHost } from './js/bridge.js';
 import { viewUri, uiMeta, cleanOrigin, isObj, styleVariables } from './js/bridge-core.js';
 import { LAYOUT_KEY, MIN_SIZE, layoutProblems, placeNewView } from './js/layout.js';
+import { SETTINGS_KEY, SETTINGS, cleanSettings, resolveTheme, dockOptions } from './js/settings.js';
 
 // The words come from the composition, not from here: servers.json gives each server's title, about and viewTitles,
 // apps.json each web UI's title, window and about, config.json the desktop's title, lede, startHint (what to do when a
@@ -39,7 +41,39 @@ const store = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } ca
 const stored = k => { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } };
 const debounce = (fn, ms) => { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; };
 const darkQuery = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
-const theme = () => (darkQuery && darkQuery.matches ? 'dark' : 'light');
+// The settings in force (Settings), and what the server offers (/_session: the sign-in mode, the user, files on or off).
+let settings = cleanSettings(stored(SETTINGS_KEY));
+let session = { signin: '', user: '', files: 'off' };
+const theme = () => resolveTheme(settings, !!(darkQuery && darkQuery.matches));
+// Dockview's own light or dark theme (style.css gives it the desktop's colours), with the gap between windows.
+const dockTheme = () => ({ ...(theme() === 'dark' ? themeDark : themeLight), gap: settings.gap });
+// The settings, put to work: the page's theme (style.css, :root[data-theme]), Dockview's, the open views'.
+function applySettings() {
+  document.documentElement.dataset.theme = theme();
+  if (!dock) return;
+  dock.updateOptions({ theme: dockTheme(), ...dockOptions(settings) });
+  for (const h of hosts) h.themeChanged(theme());
+}
+// The settings file, when the server keeps files: each user's own under a sign-in page (portal, sso), else one.
+const SETTINGS_FILE = '_files/settings.json';
+async function loadSettings() {
+  try { const r = await fetch('_session', { cache: 'no-store' }); if (r.ok) session = { ...session, ...(await r.json()) }; } catch (e) { /* an older server */ }
+  if (session.files !== 'on') return;
+  try {
+    const r = await fetch(SETTINGS_FILE, { cache: 'no-store' });
+    if (r.ok) { settings = cleanSettings(await r.json()); store(SETTINGS_KEY, settings); }
+  } catch (e) { console.warn('settings not read:', e.message); }
+}
+// Saved in this browser always; in the settings file too when the server keeps files (its folder made on first save).
+async function saveSettings() {
+  store(SETTINGS_KEY, settings);
+  if (session.files !== 'on') return 'Saved in this browser.';
+  const put = () => fetch(SETTINGS_FILE, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(settings, null, 2) });
+  let r = await put();
+  if (r.status === 409 || r.status === 404) { await fetch('_files/', { method: 'MKCOL' }); r = await put(); }
+  if (!r.ok) throw new Error(`the server answered ${r.status}`);
+  return 'Saved on the server.';
+}
 // The desktop's own palette, as the MCP Apps standard variables (style.css defines them for both themes).
 const hostStyles = () => {
   const cs = getComputedStyle(document.documentElement);
@@ -233,7 +267,8 @@ function applyLayout(json) {
 function mountDock(onRestored) {
   const el = document.getElementById('dock');
   dock = createDockview(el, {
-    theme: theme() === 'dark' ? themeDark : themeLight,
+    theme: dockTheme(),
+    ...dockOptions(settings),
     defaultRenderer: 'always',   // keep each panel's iframe in place when panels are moved (re-parenting reloads a frame)
     createComponent: o => (o.name === 'web' ? webPanel() : viewPanel()),
     defaultTabComponent: 'viewTab',
@@ -261,6 +296,11 @@ const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 Alpine.data('desk', () => ({
   error: '', layoutText: '', states: [], cards: [], showHome: true, openCount: 0, activeKey: '', devOpen: false,
   agentRoot: '', logRows: [], serverRows: [], title: 'Viewspace', lede: '',
+  setOpen: false, settingsNote: '', sessionRows: [], signedIn: false,
+  // Settings' fields (settings.js)
+  appearance: settings.appearance, newWindows: settings.newWindows, gap: settings.gap,
+  floating: settings.floating, dragging: settings.dragging, singleTab: settings.singleTab,
+  gapMax: SETTINGS.gap.max,
 
   get hasError() { return this.error !== ''; },
   get hasRoot() { return this.agentRoot !== ''; },
@@ -270,6 +310,8 @@ Alpine.data('desk', () => ({
   get homeCurrent() { return this.showHome ? 'page' : 'false'; },
   get homeLinkClass() { return this.showHome ? 'current' : ''; },
   get devExpanded() { return this.devOpen ? 'true' : 'false'; },
+  get setExpanded() { return this.setOpen ? 'true' : 'false'; },
+  get gapText() { return `${this.gap} px`; },
   // every part's card, the web UIs' and the products', in ORDER
   get products() { return this.cards; },
   // the launcher: every window, in the cards' order
@@ -291,6 +333,7 @@ Alpine.data('desk', () => ({
   get healthTip() { return this.states.map(p => `${p.title}: ${p.statusText}`).join('\n'); },
 
   async init() {
+    applySettings();
     mountDock(() => { this.syncOpen(); this.showHome = this.openCount === 0; });
     window.desktop = {
       get layout() { return dock.toJSON(); },
@@ -302,11 +345,11 @@ Alpine.data('desk', () => ({
     this.syncOpen();
     this.showHome = this.openCount === 0;
     if (darkQuery && darkQuery.addEventListener) {
-      darkQuery.addEventListener('change', () => {
-        dock.updateOptions({ theme: theme() === 'dark' ? themeDark : themeLight });
-        for (const h of hosts) h.themeChanged(theme());
-      });
+      darkQuery.addEventListener('change', () => { if (settings.appearance === 'system') applySettings(); });
     }
+    await loadSettings();
+    this.showSettings();
+    applySettings();
 
     let list = [], config = {}, appList = [];
     try { list = await (await fetch('servers.json', { cache: 'no-store' })).json(); } catch (e) { this.error = 'servers.json could not be read: ' + e.message; }
@@ -379,16 +422,35 @@ Alpine.data('desk', () => ({
     if (existing) { existing.api.setActive(); this.syncOpen(); return; }
     const grid = dock.groups.filter(g => g.api.location.type === 'grid').map(g => g.id);
     const active = dock.activeGroup && dock.activeGroup.api.location.type === 'grid' ? dock.activeGroup.id : null;
-    const position = placeNewView(grid, active);
     dock.addPanel({ id: v.key, component: v.component, tabComponent: 'viewTab', title: v.title, renderer: 'always',
                     // params copied out of Alpine's reactive proxy: a proxy cannot be cloned into the saved layout
-                    params: { ...v.params }, ...(position ? { position } : {}) });
+                    params: { ...v.params }, ...placeNewView(grid, active, settings.newWindows, settings.floating) });
     this.syncOpen();
   },
 
   goHome() { this.showHome = true; },
   backToViews() { if (this.openCount) this.showHome = false; },
-  toggleDev() { this.devOpen = !this.devOpen; if (this.devOpen) { this.refreshLog(); this.showLayout(); } },
+  toggleDev() { this.devOpen = !this.devOpen; if (this.devOpen) { this.setOpen = false; this.refreshLog(); this.showLayout(); } },
+  toggleSettings() { this.setOpen = !this.setOpen; if (this.setOpen) { this.devOpen = false; this.showSettings(); } },
+
+  // Settings: the form shows the settings in force, and what the server says about signing in and files.
+  showSettings() {
+    for (const k of Object.keys(SETTINGS)) this[k] = settings[k];
+    const signin = { off: 'off', password: 'a password (the browser\'s prompt)', portal: 'a sign-in page', sso: 'a sign-in page with single sign-on' }[session.signin] || 'not known (an older server)';
+    this.signedIn = session.signin === 'portal' || session.signin === 'sso';
+    this.sessionRows = [
+      { name: 'Signing in', detail: `${signin} · VIEWSPACE_SIGNIN` },
+      ...(session.user ? [{ name: 'Signed in as', detail: session.user }] : []),
+      { name: 'Settings kept', detail: session.files === 'on' ? 'on the server (/_files/settings.json) · VIEWSPACE_FILES' : 'in this browser · VIEWSPACE_FILES is off' },
+    ];
+  },
+  async changeSettings() {
+    settings = cleanSettings({ appearance: this.appearance, newWindows: this.newWindows, gap: this.gap,
+                               floating: this.floating, dragging: this.dragging, singleTab: this.singleTab });
+    applySettings();
+    try { this.settingsNote = await saveSettings(); } catch (e) { this.settingsNote = `Saved in this browser only: ${e.message}.`; }
+  },
+  async resetSettings() { settings = cleanSettings(null); this.showSettings(); await this.changeSettings(); },
 
   refreshLog() {
     this.logRows = audit.slice(-200).reverse().map(a => {
