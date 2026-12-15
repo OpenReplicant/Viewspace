@@ -1,6 +1,8 @@
 # Substrate's desktop
 
-A static web app (no build step) that is an **MCP Apps host with windows**. It connects to each product's MCP server
+A static web app (no build step) that opens **windows** (S-271): existing web UIs listed in `apps.json` (`[{name, url,
+title?, about?}]`; the agent's terminal and Cognee's UI), each its own page in a frame on its own origin, and the
+products' views, as an **MCP Apps host**. For those it connects to each product's MCP server
 over Streamable HTTP (same origin), shows their `ui://` views on a home screen, and opens each view docked in a Dockview
 panel as a sandboxed iframe. Plan: `docs/desktop-plan.md` (D3). What a host must do: `docs/mcp-apps-host-notes.md`.
 
@@ -91,10 +93,10 @@ otherwise) and `scripts/tests/desktop_bridge.test.mjs` (node: the bridge's decis
 ## With Caddy, and the browser check
 
 `scripts/start.sh [ROOT]` (and `scripts/desktop.sh [ROOT]`, the same without the agent in the terminal) brings up compose's
-desktop services for ROOT (S-269): Cascode's and graphboard's MCP servers (`--http` on 127.0.0.1:8801-8802), the agent's
-environments (8805), Caddy (`deploy/caddy/Caddyfile`, on the host network); the Morphogen view is ROOT's judge (8095).
+desktop services for ROOT (S-269): Cascode's and graphboard's MCP servers (`--http` on 127.0.0.1:8801-8802), Cognee's UI
+(8807; the agent's terminal, 8806, comes with the agent: S-271), Caddy (`deploy/caddy/Caddyfile`, on the host network); the Morphogen view is ROOT's judge (8095).
 It prints the URL; `scripts/down.sh` stops it. `DESKTOP_FIXTURE=1` adds the fixture server. A product is tried before
-its pin moves by moving the pin on a branch. Generated `config.json` and `servers.json` come from
+its pin moves by moving the pin on a branch. Generated `config.json`, `servers.json` and `apps.json` come from
 `.state/desktop/`, so the committed ones only serve `serve.py`.
 
 `scripts/tests/desktop_e2e.sh` (not in `test.sh`: it needs containers) starts `desktop.sh` over a scratch root, runs

@@ -9,6 +9,8 @@
   /config.json                           the file's, with sandboxOrigin filled in as the sandbox port when it is empty
                                          (and agentRoot from --root)
   /servers.json                          the file's, or, when --server is given, one entry per --server
+  /apps.json                             one entry per --app NAME=URL (a web UI the desktop opens as a window; S-271),
+                                         each URL's origin allowed in the page's frame-src
 
 Two ports are two origins, which is what the MCP Apps sandbox proxy needs. Caddy does this in D4 (one site, one
 hostname for the sandbox). Binds to loopback only.
@@ -31,9 +33,9 @@ TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=u
          ".json": "application/json", ".svg": "image/svg+xml", ".md": "text/plain; charset=utf-8"}
 
 
-def csp(sandbox_origin: str) -> str:
+def csp(sandbox_origin: str, frames: str = "") -> str:
     return ("default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; "
-            f"frame-src {sandbox_origin}; object-src 'none'; base-uri 'none'; form-action 'none'")
+            f"frame-src {sandbox_origin}{' ' + frames if frames else ''}; object-src 'none'; base-uri 'none'; form-action 'none'")
 
 
 def make_handler(role: str, ctx: dict):
@@ -63,6 +65,8 @@ def make_handler(role: str, ctx: dict):
             path = urlsplit(path).path
             if path == "/":
                 path = "/index.html" if role == "desktop" else "/sandbox.html"
+            if role == "desktop" and path == "/apps.json":
+                return self.send_bytes(200, json.dumps([{"name": n, "url": u} for n, u in ctx["apps"].items()]).encode(), TYPES[".json"])
             if role == "sandbox" and path not in SANDBOX_FILES:
                 return self.send_bytes(404, b"not found", "text/plain")
             f = (WEB / path.lstrip("/")).resolve()
@@ -78,7 +82,8 @@ def make_handler(role: str, ctx: dict):
                 body = json.dumps(cfg).encode()
             if role == "desktop" and path == "/servers.json" and ctx["servers"]:
                 body = json.dumps([{"name": n, "url": f"/mcp/{n}/mcp"} for n in ctx["servers"]]).encode()
-            extra = {"Content-Security-Policy": csp(self.sandbox_origin())} if role == "desktop" and f.suffix == ".html" else {}
+            frames = " ".join(f"{urlsplit(u).scheme}://{urlsplit(u).netloc}" for u in ctx["apps"].values())
+            extra = {"Content-Security-Policy": csp(self.sandbox_origin(), frames)} if role == "desktop" and f.suffix == ".html" else {}
             self.send_bytes(200, body, TYPES.get(f.suffix, "application/octet-stream"), extra)
 
         def proxy(self):
@@ -139,13 +144,15 @@ def main() -> None:
     ap.add_argument("--port", type=int, default=8080)
     ap.add_argument("--sandbox-port", type=int, default=8081)
     ap.add_argument("--server", action="append", default=[], metavar="NAME=PORT", help="an MCP server on 127.0.0.1:PORT, reached at /mcp/NAME/")
+    ap.add_argument("--app", action="append", default=[], metavar="NAME=URL", help="a web UI shown as a window (apps.json)")
     ap.add_argument("--root", default="", help="the agent's folder, shown on the desktop's Home (config.json agentRoot)")
     a = ap.parse_args()
     servers = {}
     for s in a.server:
         n, _, p = s.partition("=")
         servers[n] = int(p)
-    ctx = {"sandbox_port": a.sandbox_port, "servers": servers, "root": a.root}
+    apps = dict(x.partition("=")[::2] for x in a.app)
+    ctx = {"sandbox_port": a.sandbox_port, "servers": servers, "root": a.root, "apps": apps}
     desktop = ThreadingHTTPServer(("127.0.0.1", a.port), make_handler("desktop", ctx))
     sandbox = ThreadingHTTPServer(("127.0.0.1", a.sandbox_port), make_handler("sandbox", ctx))
     for s in (desktop, sandbox):

@@ -1,5 +1,7 @@
-// Substrate's desktop: an MCP Apps host (D3). Home shows what Substrate is, one card per product with its live status
-// and its views; a view opens docked in the workspace (Dockview), the first filling it, the second split beside it,
+// Substrate's desktop: an integration point (S-271) that opens two kinds of window. A product's view: a ui:// resource of
+// its MCP server, shown as an MCP Apps host shows one (D3). A web UI: an existing program's own page on its own loopback
+// origin (apps.json: the agent's terminal, Cognee's UI), shown in a frame as it is. Home shows one card per part with its
+// windows; a window opens docked in the workspace (Dockview), the first filling it, the second split beside it,
 // later ones as tabs. Floating stays available through Dockview's own controls but is never the default. The layout is
 // Dockview's JSON, kept in localStorage and readable/settable as window.desktop.layout (an agent may propose one);
 // the Developer drawer shows it, the servers and the bridge's log. Alpine's CSP build, no inline script or style.
@@ -13,12 +15,10 @@ import { McpClient, APP_MIME } from './js/mcp-client.js';
 import { ViewHost } from './js/bridge.js';
 import { viewUri, uiMeta, cleanOrigin, isObj, styleVariables } from './js/bridge-core.js';
 import { LAYOUT_KEY, MIN_SIZE, layoutProblems, placeNewView } from './js/layout.js';
-import { ENV_TOOL, offersEnvironments, environmentsFrom, statusText as envStatus } from './js/environments.js';
 
 // What each product is, in a line, and what its views show. servers.json may override any of it per server
 // (`title`, `about`, `viewTitles`), so another composition can describe its own servers.
 const PRODUCTS = {
-  agent: { title: 'Agent', about: 'The agent you talk to, and each sub-agent it starts. Each is an environment with a chat view: you watch its events and write to it through the same gates as everything else.' },
   cascode: { title: 'Cascode', about: 'Fast decisions that learn: System 1 skills, and when they escalate to System 2 or to you.',
              viewTitles: { 'ui://cascode/skills': 'Skills' } },
   graphboard: { title: 'graphboard', about: 'Memory and knowledge as a graph: what the agent remembers, with its sources.',
@@ -27,9 +27,19 @@ const PRODUCTS = {
   fixture: { title: 'Fixture', about: 'A test server with one view (desktop/dev/fixture_server.py).' },
 };
 const START_HINT = 'Start it with scripts/desktop.sh, which starts all three products and this page.';
+// The web UIs it opens as windows (apps.json: [{name, url, title?, about?}]), in words.
+const APPS = {
+  agent: { title: 'Agent', window: 'Terminal',
+           about: 'The agent you talk to, in its terminal: the same session as the terminal scripts/start.sh opened, so both are one conversation. Shown once start.sh has started it.' },
+  cognee: { title: 'Cognee', window: 'Cognee',
+            about: 'The memory engine\'s own UI: its datasets, graph and search. Sign in as default_user@example.com with COGNEE_PASSWORD.' },
+};
+// The cards' order on Home; parts not named here follow.
+const ORDER = ['agent', 'cascode', 'graphboard', 'cognee', 'morphogen'];
+const rank = n => { const i = ORDER.indexOf(n); return i < 0 ? ORDER.length : i; };
 
-const servers = new Map();   // name -> {name, title, about, viewTitles, client, ready, views, tools, state, error, environments?}
-const ENV_POLL_MS = 4000;    // how often an environment server is asked again (sub-agents come and go)
+const servers = new Map();   // name -> {name, title, about, viewTitles, client, ready, views, tools, state, error}
+const apps = new Map();      // name -> {name, title, about, window, url}
 const hosts = new Set();     // the open views' ViewHosts (for theme changes)
 let dock = null;
 let sandboxOrigin = null;
@@ -86,14 +96,11 @@ async function connect(server) {
   ]);
   server.tools = tools;
   server.views = collectViews(server, resources, tools);
-  if (offersEnvironments(tools)) await loadEnvironments(server);
 }
 
-// An environment server's environments (the main agent and its sub-agents, say): each opens its own view with
-// {environment: id} as the view's tool input.
-async function loadEnvironments(server) {
-  server.environments = environmentsFrom(await server.client.callTool(ENV_TOOL, {}))
-    .filter(e => server.views.has(e.view));
+// An app's URL, when it is an absolute http(s) URL; the page's CSP frame-src (Caddy) still decides what may load.
+function appUrl(u) {
+  try { const url = new URL(u); return (url.protocol === 'http:' || url.protocol === 'https:') ? url.href : null; } catch (e) { return null; }
 }
 
 // The tool whose result the view is shown with when it is opened: one the model may use, read-only, with no required
@@ -112,7 +119,31 @@ function message(el, text, bad = false) {
   el.replaceChildren(Object.assign(document.createElement('p'), { className: bad ? 'msg bad' : 'msg', textContent: text }));
 }
 
-// One Dockview panel's content. params: {server, uri, product, args?} (args: an environment's view input).
+// A web UI's window: its own page in a frame, on its own origin. Sandboxed so it cannot navigate the desktop away; it keeps
+// its own origin (allow-same-origin: its own cookies and storage, which its login needs), and may open tabs.
+function webPanel() {
+  const element = document.createElement('div');
+  element.className = 'view-panel';
+  let gone = false;
+  async function load(params) {
+    message(element, 'Opening…');
+    await serversListed;
+    if (gone) return;
+    const app = apps.get(params.app);
+    if (!app) return message(element, `This window is "${params.app}", which this desktop does not offer (apps.json).`, true);
+    const frame = document.createElement('iframe');
+    frame.className = 'web-frame';
+    frame.title = app.title;
+    frame.src = app.url;
+    frame.referrerPolicy = 'no-referrer';
+    frame.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-downloads allow-modals');
+    frame.setAttribute('allow', 'clipboard-read; clipboard-write');
+    element.replaceChildren(frame);
+  }
+  return { element, init(p) { load(p.params || {}); }, dispose() { gone = true; } };
+}
+
+// One Dockview panel's content. params: {server, uri, product}.
 function viewPanel() {
   const element = document.createElement('div');
   element.className = 'view-panel';
@@ -137,8 +168,8 @@ function viewPanel() {
     host = new ViewHost({
       container: element, sandboxOrigin, client: server.client, serverName: server.name,
       resource: { uri: view.uri, html: decode(res), meta: res._meta || view.meta, title: view.title },
-      tools: () => server.tools, tool: tool || undefined, toolArgs: { ...(params.args || {}) },
-      toolResult: tool ? server.client.callTool(tool.name, { ...(params.args || {}) }) : undefined,
+      tools: () => server.tools, tool: tool || undefined, toolArgs: {},
+      toolResult: tool ? server.client.callTool(tool.name, {}) : undefined,
       theme: theme(), styles: hostStyles, onAudit,
     }).start();
     hosts.add(host);
@@ -219,7 +250,7 @@ function mountDock(onRestored) {
   dock = createDockview(el, {
     theme: theme() === 'dark' ? themeDark : themeLight,
     defaultRenderer: 'always',   // keep each panel's iframe in place when panels are moved (re-parenting reloads a frame)
-    createComponent: () => viewPanel(),
+    createComponent: o => (o.name === 'web' ? webPanel() : viewPanel()),
     defaultTabComponent: 'viewTab',
     createTabComponent: o => (o.name === 'viewTab' ? viewTab() : undefined),
   });
@@ -243,7 +274,7 @@ function mountDock(onRestored) {
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
 Alpine.data('desk', () => ({
-  error: '', layoutText: '', states: [], showHome: true, openCount: 0, activeKey: '', devOpen: false,
+  error: '', layoutText: '', states: [], cards: [], showHome: true, openCount: 0, activeKey: '', devOpen: false,
   agentRoot: '', logRows: [], serverRows: [],
 
   get hasError() { return this.error !== ''; },
@@ -253,13 +284,11 @@ Alpine.data('desk', () => ({
   get homeCurrent() { return this.showHome ? 'page' : 'false'; },
   get homeLinkClass() { return this.showHome ? 'current' : ''; },
   get devExpanded() { return this.devOpen ? 'true' : 'false'; },
-  get products() { return this.states; },
+  // every part's card, the web UIs' and the products', in ORDER
+  get products() { return this.cards; },
+  // the launcher: every window, in the cards' order
   get views() {
-    return this.states.flatMap(p => p.views).map(v => ({ ...v, navClass: !this.showHome && v.key === this.activeKey ? 'current' : '' }));
-  },
-  // The launcher: the agent's environments first (the main agent, then each sub-agent under it), then each product's.
-  get envs() {
-    return this.states.flatMap(p => p.envs).map(e => ({ ...e, navClass: `env-link depth-${Math.min(e.depth, 2)}${!this.showHome && e.key === this.activeKey ? ' current' : ''}` }));
+    return this.cards.flatMap(p => p.views).map(v => ({ ...v, navClass: !this.showHome && v.key === this.activeKey ? 'current' : '' }));
   },
   get healthClass() {
     const s = this.states.filter(p => p.state !== 'checking');
@@ -293,8 +322,16 @@ Alpine.data('desk', () => ({
       });
     }
 
-    let list = [], config = {};
+    let list = [], config = {}, appList = [];
     try { list = await (await fetch('servers.json', { cache: 'no-store' })).json(); } catch (e) { this.error = 'servers.json could not be read: ' + e.message; }
+    try { appList = await (await fetch('apps.json', { cache: 'no-store' })).json(); } catch (e) { appList = []; }   // no web UIs
+    for (const a of Array.isArray(appList) ? appList : []) {
+      const url = isObj(a) && typeof a.name === 'string' ? appUrl(a.url) : null;
+      if (!url) continue;
+      const known = APPS[a.name] || {};
+      const title = a.title || known.title || a.name;
+      apps.set(a.name, { name: a.name, title, about: a.about || known.about || '', window: known.window || title, url });
+    }
     try { config = await (await fetch('config.json', { cache: 'no-store' })).json(); } catch (e) { config = {}; }
     sandboxOrigin = cleanOrigin(config.sandboxOrigin, location.origin);
     if (!sandboxOrigin) this.error = this.error || 'Views cannot be shown: config.json has no valid sandbox origin (an origin other than this page\'s).';
@@ -312,42 +349,33 @@ Alpine.data('desk', () => ({
     }
     listed();
     this.refresh();
-    // environment servers are asked again now and then, while the page is shown
-    setInterval(() => {
-      if (document.hidden) return;
-      for (const s of servers.values()) {
-        if (s.state === 'up' && s.environments) loadEnvironments(s).then(() => this.refresh(), () => {});
-      }
-    }, ENV_POLL_MS);
   },
 
   refresh() {
     this.states = [...servers.values()].map(s => {
       const info = s.client.serverInfo;
       const statusText = s.state === 'checking' ? 'Checking…' : s.state === 'up' ? 'Running' : 'Not running';
-      // an environment server's views are opened through its environments, not listed on their own
-      const views = s.environments ? [] : [...s.views.values()].map(v => ({ key: v.key, server: v.server, uri: v.uri, title: v.title, product: s.title,
+      const views = [...s.views.values()].map(v => ({ key: v.key, component: 'view', params: { server: v.server, uri: v.uri, product: s.title },
+                                                       title: v.title, product: s.title,
                                                        openLabel: `Open ${v.title} (${s.title})`, tip: v.description ? `${v.title} (${s.title}): ${v.description}` : `${v.title} (${s.title})` }));
-      const envs = (s.environments || []).map(e => {
-        const kind = e.kind === 'subagent' ? 'Sub-agent' : e.kind === 'agent' ? 'Agent' : s.title;
-        const state = envStatus(e);
-        return { key: `${s.name}|${e.view}|${e.id}`, server: s.name, uri: e.view, id: e.id, title: e.title, product: kind, depth: e.depth,
-                 args: { environment: e.id }, state, stub: e.stub, about: e.about,
-                 rowClass: `env-row depth-${Math.min(e.depth, 2)}`, stateClass: `env-state ${e.status || ''}`,
-                 action: e.can.message ? 'Chat' : 'Watch', primary: e.kind === 'agent',
-                 openLabel: `${e.can.message ? 'Chat with' : 'Watch'} ${e.title}`,
-                 tip: `${e.title} (${kind}${state ? ', ' + state.toLowerCase() : ''})${e.about ? ': ' + e.about : ''}` };
-      });
-      return { name: s.name, title: s.title, about: s.about, state: s.state, statusText,
+      return { name: s.name, title: s.title, about: s.about, state: s.state, statusText, hasStatus: true,
                statusClass: s.state, dotClass: s.state === 'up' ? 'ok' : s.state === 'down' ? 'down' : '',
                hasProblem: s.state === 'down', problem: `It does not answer at ${s.url}. ${START_HINT}`,
-               views, envs, hasEnvs: envs.length > 0, cardClass: envs.length ? 'card env-card' : 'card',
-               showViews: views.length > 0 || !envs.length,
-               noViews: s.state === 'up' && !views.length && !envs.length,
+               views, cardClass: 'card', hasLink: false, link: '',
+               noViews: s.state === 'up' && !views.length,
                noViewsText: 'No views: it works through the agent\'s tools.',
                detail: `${s.url} · ${s.state}${info ? ` · ${info.name} ${info.version || ''}` : ''}${s.error ? ` · ${s.error}` : ''}` };
     });
-    this.serverRows = this.states.map(p => ({ name: p.name, detail: p.detail }));
+    // a web UI's card: its window, and the same page in a tab of its own (some UIs are better full size)
+    const appCards = [...apps.values()].map(a => ({
+      name: a.name, title: a.title, about: a.about, hasStatus: false, statusText: '', statusClass: '', dotClass: '',
+      hasProblem: false, problem: '', cardClass: 'card', hasLink: true, link: a.url, linkLabel: `Open ${a.title} in a new tab`,
+      noViews: false, noViewsText: '',
+      views: [{ key: `app|${a.name}`, component: 'web', params: { app: a.name, product: a.title }, title: a.window, product: a.title,
+                openLabel: `Open ${a.window} (${a.title})`, tip: `${a.window} (${a.title}): ${a.url}` }] }));
+    this.cards = [...appCards, ...this.states].sort((x, y) => rank(x.name) - rank(y.name));
+    this.serverRows = [...this.states.map(p => ({ name: p.name, detail: p.detail })),
+                       ...[...apps.values()].map(a => ({ name: a.name, detail: `${a.url} · web UI` }))];
   },
 
   syncOpen() {
@@ -363,9 +391,9 @@ Alpine.data('desk', () => ({
     const grid = dock.groups.filter(g => g.api.location.type === 'grid').map(g => g.id);
     const active = dock.activeGroup && dock.activeGroup.api.location.type === 'grid' ? dock.activeGroup.id : null;
     const position = placeNewView(grid, active);
-    dock.addPanel({ id: v.key, component: 'view', tabComponent: 'viewTab', title: v.title, renderer: 'always',
-                    // args copied out of Alpine's reactive proxy: they are posted to the view, and a proxy cannot be cloned
-                    params: { server: v.server, uri: v.uri, product: v.product, ...(v.args ? { args: { ...v.args } } : {}) }, ...(position ? { position } : {}) });
+    dock.addPanel({ id: v.key, component: v.component, tabComponent: 'viewTab', title: v.title, renderer: 'always',
+                    // params copied out of Alpine's reactive proxy: a proxy cannot be cloned into the saved layout
+                    params: { ...v.params }, ...(position ? { position } : {}) });
     this.syncOpen();
   },
 
