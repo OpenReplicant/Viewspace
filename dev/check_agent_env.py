@@ -13,7 +13,7 @@ sys.path.insert(0, str(here))
 sys.path.insert(0, str(here.parent / "env"))
 from starlette.testclient import TestClient
 
-from agent_server import VIEW_URI, Environments, StubRunner, build
+from agent_server import VIEW_URI, AgentRunner, Environments, StubRunner, build, terminal_messages
 
 HDR = {"accept": "application/json, text/event-stream", "content-type": "application/json"}
 UI = "io.modelcontextprotocol/ui"
@@ -89,4 +89,33 @@ with TestClient(build(envs).streamable_http_app(), base_url="http://127.0.0.1:88
 # the stream outlives the server: a new one reads it back, with the sub-agent
 again = Environments(state, StubRunner(delay=0))
 assert {e["kind"] for e in again.listing()} == {"agent", "subagent"} and again.seq == envs.seq
+# the terminal's conversation (S-270): its newest interactive session is found by entrypoint, its words shown once
+sessions = Path(tempfile.mkdtemp(prefix="agent-sessions-"))
+line = lambda **d: json.dumps(d) + "\n"
+term = sessions / "term.jsonl"
+term.write_text(line(type="user", entrypoint="cli", message={"content": "hello from the terminal"})
+                + line(type="user", entrypoint="cli", message={"content": "<bash-input>ls</bash-input>"})
+                + line(type="user", entrypoint="cli", isMeta=True, message={"content": "caveat"})
+                + line(type="assistant", entrypoint="cli", message={"content": [{"type": "text", "text": "hi"},
+                                                                                {"type": "tool_use", "name": "Read"}]})
+                + line(type="assistant", entrypoint="cli", isSidechain=True, message={"content": [{"type": "text", "text": "sub"}]}))
+time.sleep(0.01)
+(sessions / "desk.jsonl").write_text(line(type="user", entrypoint="sdk-cli", message={"content": "from the desktop"}))
+runner = AgentRunner(Path("/nonexistent"), Path("/nonexistent"), None)
+runner.sessions = lambda: sessions
+assert runner.terminal_session() == term, "the desktop's own (sdk-cli) session is not the terminal's"
+assert terminal_messages(term.read_text().splitlines()[0]) == [("person", "hello from the terminal")]
+tstate = Path(tempfile.mkdtemp(prefix="agent-term-"))
+tenvs = Environments(tstate, StubRunner(delay=0))
+tenvs.runner.terminal_session = runner.terminal_session
+assert tenvs.sync() == term
+said = [(e["who"], e["text"], e["note"]) for e in tenvs.since("agent", 0) if e["kind"] == "message"]
+assert said == [("person", "hello from the terminal", "in the terminal"), ("agent", "hi", "in the terminal")], said
+n = tenvs.seq
+tenvs.sync()
+assert tenvs.seq == n, "a line is shown once"
+with open(term, "a") as f:
+    f.write(line(type="assistant", entrypoint="cli", message={"content": [{"type": "text", "text": "later"}]}))
+tenvs.sync()
+assert [e["text"] for e in tenvs.since("agent", n)] == ["later"]
 print("agent env: ok")

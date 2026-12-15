@@ -7,8 +7,10 @@
 
 The main agent is graphboard's agent as scripts/start.sh starts it (graphboard agent.py `command`: the memory and self
 boards, the root's agent-servers.json, its plugins, its permission mode and deny rules). Each message a person sends runs
-one headless turn of that same launch (`claude -p`, prompt on stdin, `--output-format stream-json`), resuming this
-server's own session, so the conversation carries on across messages. Its output becomes the environment's event stream:
+one headless turn of that same launch (`claude -p`, prompt on stdin, `--output-format stream-json`), carrying on the
+latest conversation: this server's own session, or the terminal's when that was used last (S-270). A terminal session is
+forked (`--fork-session`), never written to, and its messages are shown in the stream as said in the terminal; the
+terminal does not see what is said here until it resumes. Its output becomes the environment's event stream:
 what the person said, what the agent said, each tool call and result, each denied permission; a sub-agent started by
 the Task tool becomes an environment of its own (observe only: Claude Code has no way to message a running sub-agent).
 
@@ -26,6 +28,7 @@ import argparse
 import datetime
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -79,6 +82,30 @@ class Environments:
     def _write_session(self, sid):
         self.session = sid
         (self.state / "session.json").write_text(json.dumps({"session_id": sid}))
+
+    # -- the terminal's conversation (S-270): its messages, shown as said there; read only
+    def sync(self):
+        """Show what the terminal's latest session holds that the stream does not yet. Returns that session's file, or None."""
+        with self.lock:   # one reader at a time: the view polls while a turn may start
+            return self._sync()
+
+    def _sync(self):
+        found = self.runner.terminal_session() if hasattr(self.runner, "terminal_session") else None
+        if not found:
+            return None
+        seen_path = self.state / "terminal.json"
+        try:
+            seen = json.loads(seen_path.read_text())
+        except (OSError, ValueError):
+            seen = {}
+        lines = found.read_text(errors="replace").splitlines()
+        start = int(seen.get(found.name, 0))
+        for line in lines[start:]:
+            for who, text in terminal_messages(line):
+                self.emit(MAIN, "message", who, clip(text), note="in the terminal", terminal=found.stem)
+        seen[found.name] = len(lines)
+        seen_path.write_text(json.dumps(seen))
+        return found
 
     def _load(self):
         path = self.state / "events.jsonl"
@@ -159,6 +186,10 @@ class Environments:
         with self.lock:
             self.busy = True
             self.envs[env_id]["status"] = "working"
+        try:
+            self.sync()   # what was said in the terminal comes before this message
+        except Exception as error:
+            print(f"agent_server: could not read the terminal's session: {error}", file=sys.stderr)
         self.emit(env_id, "message", "person", text)
         threading.Thread(target=self._turn, args=(text,), daemon=True).start()
         return {"accepted": True}
@@ -243,11 +274,29 @@ class Environments:
         return kind
 
 
+def terminal_messages(line):
+    """(who, text) for each thing a person or the agent said in one line of a Claude Code session file; nothing for tool
+    calls, results, sub-agents, commands or notices Claude Code adds."""
+    try:
+        d = json.loads(line)
+    except ValueError:
+        return []
+    if d.get("isSidechain") or d.get("isMeta") or d.get("type") not in ("user", "assistant"):
+        return []
+    content = (d.get("message") or {}).get("content")
+    if isinstance(content, str):
+        texts = [content]
+    else:
+        texts = [c.get("text", "") for c in content or [] if isinstance(c, dict) and c.get("type") == "text"]
+    who = "person" if d["type"] == "user" else "agent"
+    return [(who, t.strip()) for t in texts if t.strip() and not (who == "person" and t.lstrip().startswith("<"))]
+
+
 class AgentRunner:
-    """One headless turn of graphboard's agent, configured as start.sh configures it."""
+    """One headless turn of the manager (graphboard's agent launch, as start.sh configures it)."""
     stub = False
     title = "Main agent"
-    about = "The agent you talk to: Claude Code over its memory board, with Cascode's skills and Morphogen's judge."
+    about = "The manager you talk to: Claude Code over its memory board, with Cascode's skills and Morphogen's judge."
 
     def __init__(self, root: Path, graphboard: Path, model: str | None):
         self.root, self.graphboard, self.model = root, graphboard, model
@@ -269,10 +318,38 @@ class AgentRunner:
         self.prepared = (args, work, env)
         return self.prepared
 
+    def sessions(self):
+        """The folder where Claude Code keeps this launch's sessions (its config dir, by the folder it starts in)."""
+        args, work, env = self.prepare()
+        config = Path(env.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
+        return config / "projects" / re.sub(r"[^A-Za-z0-9]", "-", str(work))
+
+    def terminal_session(self):
+        """The newest session a person had in the terminal (Claude Code's entrypoint "cli"; this server's are "sdk-cli")."""
+        folder = self.sessions()
+        files = sorted(folder.glob("*.jsonl"), key=lambda f: f.stat().st_mtime, reverse=True) if folder.is_dir() else []
+        for f in files:
+            with open(f, errors="replace") as fh:
+                for line in fh:
+                    if '"entrypoint"' in line:
+                        try:
+                            point = json.loads(line).get("entrypoint")
+                        except ValueError:
+                            continue
+                        if point == "cli":
+                            return f
+                        break
+        return None
+
     def run(self, envs: Environments, text: str):
         args, work, env = self.prepare()
-        cmd = [*args, "-p", "--output-format", "stream-json", "--verbose", "--permission-prompts", "none",
-               *(["--resume", envs.session] if envs.session else [])]
+        resume = ["--resume", envs.session] if envs.session else []
+        terminal = envs.sync()
+        own = self.sessions() / f"{envs.session}.jsonl" if envs.session else None
+        if terminal and not (own and own.exists() and own.stat().st_mtime >= terminal.stat().st_mtime):
+            resume = ["--resume", terminal.stem, "--fork-session"]   # the terminal was used last: carry on from it
+            envs.emit(MAIN, "status", "environment", "Carrying on the terminal's conversation", terminal=terminal.stem)
+        cmd = [*args, "-p", "--output-format", "stream-json", "--verbose", "--permission-prompts", "none", *resume]
         proc = subprocess.Popen(cmd, cwd=work, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                 stderr=subprocess.PIPE, text=True)
         envs.turn = proc
@@ -336,6 +413,11 @@ def build(envs: Environments) -> MCPServer:
     @apps.tool(resource_uri=VIEW_URI, visibility=["app"], annotations={"readOnlyHint": True},
                description="The environment's events after sequence number `after` (the view polls this).")
     def events(environment: str = MAIN, after: int = 0) -> str:
+        if not envs.busy and environment == MAIN:
+            try:
+                envs.sync()
+            except Exception as error:   # the view keeps working without the terminal's messages
+                print(f"agent_server: could not read the terminal's session: {error}", file=sys.stderr)
         return as_text({"environment": envs.get(environment), "busy": envs.busy,
                         "events": envs.since(environment, int(after))[:500]})
 
