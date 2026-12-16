@@ -60,7 +60,7 @@ with it, whichever is chosen:
 
 | `VIEWSPACE_SIGNIN` | How | Caddy |
 |---|---|---|
-| `password` (default) | the browser's own prompt at `/_signin`, against `VIEWSPACE_ACCOUNTS` | stock |
+| `password` (default) | the browser's own prompt before any of the desktop, against `VIEWSPACE_ACCOUNTS` | stock |
 | `portal` | a sign-in page at `/auth/` (caddy-security) with one local user, `VIEWSPACE_USER` (default `owner`) and `VIEWSPACE_PASSWORD`; a session every request needs; sign out at `/auth/logout` | `caddy/` |
 | `sso` | the same page, also offering an OpenID Connect provider (`VIEWSPACE_OIDC_URL`, `_CLIENT_ID`, `_CLIENT_SECRET`): Keycloak, Authentik, Dex, Google... | `caddy/` |
 | `off` | no sign-in; the web UIs show their own | stock |
@@ -74,8 +74,9 @@ who may sign in is the provider's to decide, and the redirect URI to register wi
 
 How the web UIs get the user's sign-in:
 
-1. `password`: a user opens `/_signin` on the desktop's origin and gives a name and password (the browser's own
-   prompt, checked against the bcrypt hashes in `VIEWSPACE_ACCOUNTS`). The browser is given that user's key
+1. `password`: every request to the desktop's origin needs a name and password (the browser's own prompt, once, then
+   sent by the browser with each request; checked against the bcrypt hashes in `VIEWSPACE_ACCOUNTS`, each hash once,
+   as Caddy caches them); `/_signin` returns to the desktop. The browser is given that user's key
    (`VIEWSPACE_KEYS`, lines `NAME KEY`): random, made by whoever runs Caddy (best, at each start), known only to this
    server, in the cookie `viewspace_key` (HttpOnly: no page script reads it; SameSite=Strict: no other site's request
    carries it). Cookies are per host, not per port, so the web UIs' origins get it too; a program on the host never
@@ -157,7 +158,7 @@ waits for the first such web UI. Dex is then downstream of the portal, so the sa
 ## Files and settings
 
 With `VIEWSPACE_FILES=on`, `/_files/` is a WebDAV folder (RFC 4918, caddy-webdav) in `VIEWSPACE_STATE/files`, which
-must exist: under `portal` and `sso` each user's own (`files/NAME/`, made on first save), otherwise one for all. The page
+must exist: under `password`, `portal` and `sso` each user's own (`files/NAME/`, made on first save); with sign-in `off`, one for all. The page
 keeps its settings there, in `settings.json`; with files off, in the browser (`localStorage`). `/_session` says which
 sign-in, who, and whether files are on.
 
