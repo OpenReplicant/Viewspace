@@ -41,7 +41,7 @@
 		default none
 	}
 }
-# who is signed in, empty when no one or when only /_signin knows (password)
+# who is signed in, empty when no one is (off)
 (signin_user) {
 	map {http.auth.user.id} {viewspace_user} {
 		default {http.auth.user.id}
@@ -50,17 +50,18 @@
 (signin_off) {
 	vars viewspace_key none
 }
-# password: once per user, the browser's own prompt at /_signin; only that request knows who signed in.
+# password: the browser's own prompt before anything of the desktop's site, against VIEWSPACE_ACCOUNTS; the browser then
+# sends the name and password with each request (Caddy keeps a cache of the hashes it checked, so each is checked once).
+# Every response carries the user's key, for the web UIs, set once the user is known (deferred: `>`). /_signin, from
+# before every page needed it, returns to the desktop.
 (signin_password) {
 	import signin_key
+	basic_auth {
+		{$VIEWSPACE_ACCOUNTS}
+	}
+	header >Set-Cookie "viewspace_key={viewspace_key}; Path=/; HttpOnly; SameSite=Strict"
 	handle /_signin {
-		route {
-			basic_auth {
-				{$VIEWSPACE_ACCOUNTS}
-			}
-			header Set-Cookie "viewspace_key={viewspace_key}; Path=/; HttpOnly; SameSite=Strict"
-			redir * / 303
-		}
+		redir * / 303
 	}
 }
 # portal and sso: caddy-security's pages at /auth/ (sign in, sign out); every other request needs a session, so each
@@ -84,7 +85,7 @@
 }
 
 # Files: /_files/ is a WebDAV folder (RFC 4918) in VIEWSPACE_STATE/files, for the page (its settings) and for anyone
-# else with a WebDAV client. Under portal and sso each user has their own folder, files/USER/.
+# else with a WebDAV client. Each signed-in user has their own folder, files/USER/ (sign-in off: one for all).
 (files_off) {
 	handle /_files/* {
 		respond "files are off (VIEWSPACE_FILES)" 404
