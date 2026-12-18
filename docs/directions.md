@@ -32,6 +32,9 @@ directly; its auth callout could take the desktop's sign-in.
 
 Signal: a second browser or a second person on the same desktop. Read the library before designing this.
 
+Plan (2026-12-18): `docs/live-state.md`, a framework-agnostic package with offline catch-up, kept apart from the
+desktop in `live/`.
+
 ## 3. The composition's own views
 
 A composition's views open as windows: its map, the options for each part, the feed of changes. A click on a part
