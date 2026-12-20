@@ -7,7 +7,8 @@ defmodule Viewspace.Assistant.Client do
   @doc "Posts `body` to `path`: `{:ok, reply}`, or `{:error, why}` in words. Waits as long as the assistant takes."
   def post(path, body) do
     opts = Application.fetch_env!(:viewspace, :assistant)
-    headers = [{~c"authorization", to_charlist("Bearer " <> opts[:token])}]
+    # a connection each: one kept for the next request may be closing just as it is sent
+    headers = [{~c"authorization", to_charlist("Bearer " <> opts[:token])}, {~c"connection", ~c"close"}]
     request = {to_charlist(opts[:url] <> path), headers, ~c"application/json", JSON.encode!(body)}
     http = [timeout: :infinity, connect_timeout: 3_000]
 

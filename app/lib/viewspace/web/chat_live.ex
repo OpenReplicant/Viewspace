@@ -62,6 +62,7 @@ defmodule Viewspace.Web.ChatLive do
           <summary>{length(t.steps)} {if length(t.steps) == 1, do: "step", else: "steps"}</summary>
           <.steps steps={t.steps} results />
         </details>
+        <div :if={t.state in [:working, :interrupted] and t.said} class="reply"><.said text={t.said} /></div>
         <p :if={t.state == :working} class="doing">{if @asking == [], do: t.doing, else: "waiting for your word"}…</p>
         <p :if={t.state == :waiting} class="doing">next…</p>
         <p :if={t.state == :interrupted} class="note">Interrupted.</p>
@@ -87,7 +88,7 @@ defmodule Viewspace.Web.ChatLive do
           >
             Bad
           </button>
-          <form id={"class-#{t.id}"} phx-change="class">
+          <form :if={@classes != []} id={"class-#{t.id}"} phx-change="class">
             <input type="hidden" name="turn" value={t.id} />
             <label>
               Sorted as

@@ -102,6 +102,21 @@ defmodule Viewspace.ChatTest do
 
     shows(view, "using read")
     assert_receive {"/events", %{"after" => 11}, feed}
+
+    # what it writes shows as it is written; what a sub-agent writes does not
+    tell(
+      feed,
+      [
+        %{"event" => "SessionStart", "cell" => "assistant", "run" => 5},
+        %{"event" => "ModelText", "run" => 5, "text" => "Let me **look**"},
+        %{"event" => "ModelText", "run" => 6, "text" => "my report"}
+      ],
+      last: 11
+    )
+
+    shows(view, "Let me <strong>look</strong>")
+    refute render(view) =~ "my report"
+    assert_receive {"/events", %{"after" => 11}, feed}
     tell(feed, [%{"event" => "PostToolUse", "tool" => "read", "result" => "port 1"}], last: 12)
     shows(view, "li class=\"done\"><span class=\"what\">read")
     refute render(view) =~ "port 1"
@@ -109,6 +124,7 @@ defmodule Viewspace.ChatTest do
     took = %{"message" => 7, "triage" => 3, "class" => "a", "model" => "m", "ms" => 1200}
     send(message, {200, Map.put(took, "reply", "Port **8080** in `x`:\n\n```\n<b>\n```")})
     shows(view, "<strong>8080</strong>")
+    refute render(view) =~ "Let me"
     assert render(view) =~ "<pre><code>&lt;b&gt;</code></pre>"
     assert render(view) =~ "1.2 s"
     assert render(view) =~ "port 1"
@@ -123,7 +139,9 @@ defmodule Viewspace.ChatTest do
     # another window shows the same conversation, and what comes next has what came before
     assert render(open()) =~ "which port?"
     say(view, "thanks")
-    assert_receive {"/messages", %{"earlier" => [%{"text" => "which port?", "reply" => "Port" <> _}]}, _}
+
+    assert_receive {"/messages", %{"earlier" => [%{"text" => "which port?", "reply" => "Port" <> _, "message" => 7}]},
+                    _}
   end
 
   test "what is said while it works cuts in, and only the last of it is sent" do

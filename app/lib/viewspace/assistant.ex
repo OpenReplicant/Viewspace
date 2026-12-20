@@ -8,8 +8,9 @@ defmodule Viewspace.Assistant do
 
   `view/0` is all a window shows, and `subscribe/0` sends it as `{:assistant, view}` whenever it changes:
 
-  - `turns`, oldest first, each `%{id, text, state, reply, why, took, steps, doing, good, class}`; `state` is `:waiting`,
-    `:working`, `:answered`, `:interrupted` or `:failed`, and `doing` says what it is at;
+  - `turns`, oldest first, each `%{id, text, state, reply, said, why, took, steps, doing, good, class}`; `state` is `:waiting`,
+    `:working`, `:answered`, `:interrupted` or `:failed`, `doing` says what it is at, and `said` is what it has written so
+    far, until there is a reply;
   - `asking`, the calls that wait for a person's yes; `classes`, what a message can be sorted as; `up`, whether the
     assistant answers.
   """
@@ -17,7 +18,6 @@ defmodule Viewspace.Assistant do
   alias Viewspace.Assistant.Client
 
   @topic "assistant"
-  @earlier 6
   @retry 2_000
 
   def start_link(opts \\ []), do: GenServer.start_link(__MODULE__, opts, name: __MODULE__)
@@ -56,8 +56,9 @@ defmodule Viewspace.Assistant do
   def handle_call({:say, text}, _from, s) do
     id = s.last + 1
     turn = %{id: id, text: text, state: :waiting, reply: nil, why: nil, took: %{}, steps: [], doing: nil, good: nil}
+    turn = Map.merge(turn, %{class: nil, run: nil, said: nil})
     if working(s), do: post(nil, "/interrupt", %{})
-    {:reply, :ok, changed(next(%{s | last: id, turns: s.turns ++ [Map.put(turn, :class, nil)]}))}
+    {:reply, :ok, changed(next(%{s | last: id, turns: s.turns ++ [turn]}))}
   end
 
   def handle_call(:interrupt, _from, s) do
@@ -149,9 +150,13 @@ defmodule Viewspace.Assistant do
 
       {before, [now | _]} = Enum.split_while(s.turns, &(&1.id != id))
 
+      # all of them: Morphogen cuts, so that a message begins as the one before it did
       earlier =
-        for t <- Enum.take(before, -@earlier),
-            do: %{"text" => t.text, "reply" => t.reply || "(no answer: #{t.why || "interrupted"})"}
+        for t <- before,
+            do:
+              t.took
+              |> Map.take(if(t.reply, do: ["message"], else: []))
+              |> Map.merge(%{"text" => t.text, "reply" => t.reply || "(no answer: #{t.why || "interrupted"})"})
 
       ref = post(self(), "/messages", %{"text" => now.text, "earlier" => earlier})
       s |> put_in([:tasks, ref], {:turn, id}) |> turn(id, &%{&1 | state: :working, doing: "reading your message"})
@@ -198,6 +203,9 @@ defmodule Viewspace.Assistant do
     end
   end
 
+  # only the assistant's own run writes to the person; a sub-agent's is told of by its steps
+  defp step(t, "SessionStart", e), do: %{t | run: e["run"]}
+  defp step(%{run: run} = t, "ModelText", %{"run" => run, "text" => text}), do: %{t | said: text}
   defp step(t, "PreModelCall", _), do: %{t | doing: "working"}
 
   defp step(t, "PostModelCall", %{"error" => why}) when is_binary(why),
@@ -207,7 +215,10 @@ defmodule Viewspace.Assistant do
     do: add(t, %{what: "sorted as " <> class, state: :done})
 
   defp step(t, "PreToolUse", e),
-    do: %{add(t, %{what: e["tool"], with: e["arguments"], state: :working}) | doing: "using #{e["tool"]}"}
+    do: %{
+      add(t, %{what: e["tool"], with: e["arguments"], state: :working})
+      | doing: if(e["tool"] == "remind", do: "looking in memory", else: "using #{e["tool"]}")
+    }
 
   defp step(t, "PostToolUse", e), do: close(t, e, :done)
   defp step(t, "PostToolUseFailure", e), do: close(t, e, :failed)
