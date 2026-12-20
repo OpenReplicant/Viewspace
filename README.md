@@ -155,6 +155,41 @@ waits for the first such web UI. Dex is then downstream of the portal, so the sa
 `portal`, `sso` and files (below) need Caddy with caddy-security and caddy-webdav, built by `caddy/Containerfile`
 (`podman build -t viewspace-caddy caddy/`, pinned versions inside); everything else runs on the stock image.
 
+## The app: what needs a running program
+
+`app/` is an Elixir program (Phoenix LiveView) behind Caddy, for windows that static files cannot do. Caddy keeps what it
+does well: the page, the proxying, the sign-in. So far the app has one window, a **chat with an assistant**:
+
+- what it does shows as it happens: what the message was sorted as, each tool with its arguments, each sub-agent;
+- say something while it works and it cuts in: the assistant stops and takes the new message. Stop only stops it;
+- a tool call that waits for a person is shown with Allow and Refuse;
+- Good, Bad and "Sorted as" go back to the assistant, which learns from them.
+
+There is one conversation, the same in every window and browser, kept in memory until New conversation or a restart.
+
+The assistant is any program that speaks this over HTTP: JSON by POST, with a bearer token. Morphogen's
+`Morphogen.Messages.Endpoint` is one.
+
+| Path | Body | Answer |
+|---|---|---|
+| `/messages` | `{"text", "earlier": [{"text", "reply"}]}` | once it is done: `{"message", "triage", "class", "model", "ms", "reply" or "reason"}` |
+| `/interrupt` | `{}` | stops the message being worked on |
+| `/events` | `{"after": n}` (first without) | what happened since, as soon as something does: `{"events", "last", "asking", "classes"}` |
+| `/answers` | `{"asked", "yes"}` | lets a waiting call go ahead, or not |
+| `/results`, `/corrections` | `{"message", "good"}`; `{"triage", "class"}` | the person's word on an answer, and on its class |
+
+```sh
+cd app && mix deps.get && mix test        # offline after the first; Elixir 1.18.4 on OTP 27.3.4
+VIEWSPACE_ASSISTANT_URL=http://127.0.0.1:8092 VIEWSPACE_ASSISTANT_TOKEN=... VIEWSPACE_APP_PASSWORD=... mix run --no-halt
+# open http://127.0.0.1:8110/; or MIX_ENV=prod mix release, which needs no Elixir where it runs
+```
+
+`VIEWSPACE_APP_PORT` (8110) and `VIEWSPACE_APP_BIND` (127.0.0.1) say where it listens. It asks for the password itself
+(12 characters or more, any name), by the browser's own prompt. As a window of the desktop it is a web UI like any other
+(above): a line `import app chat 8111 127.0.0.1:8110` in `apps.caddy`, its entry in `apps.json`, and its credential in
+`VIEWSPACE_LOGINS`, so that Caddy signs the person in. Its page has no build step and the desktop's strict policy: Phoenix's
+scripts are the files its packages ship.
+
 ## Files and settings
 
 With `VIEWSPACE_FILES=on`, `/_files/` is a WebDAV folder (RFC 4918, caddy-webdav) in `VIEWSPACE_STATE/files`, which
@@ -239,7 +274,7 @@ only local modules, the Caddyfile's page policy and sandbox files, each sign-in 
 files mode having its parts, and `web/` embedded
 (`viewspace.go`); then `test/bridge.test.mjs` in node (the bridge's decisions, CSP building, the MCP client; skipped
 without node); the fixture server over Streamable HTTP (`cmd/viewspace-fixture`); the OpenBao adapter
-(`cmd/viewspace-openbao`).
+(`cmd/viewspace-openbao`). The app's own: `cd app && mix test`.
 
 ## Next
 
