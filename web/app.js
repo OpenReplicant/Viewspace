@@ -2,7 +2,7 @@
 // MCP Apps host shows one. A web UI: an existing program's own page on its own origin (apps.json), shown in a frame as
 // it is. Home is the desktop under the windows: one card per part with its windows. A window opens floating over it
 // (Dockview's floating groups, cascading; Settings may dock new ones instead, and the rest of settings.js), with a
-// title bar to move it and buttons to minimise it, dock it (maximise) and close it; a docked window has a button to
+// title bar to move it and buttons to minimise, dock, maximise and close it; a docked window has a button to
 // float it again. The taskbar at the bottom lists the open windows, and its Start menu every window and the desktop.
 // The layout is Dockview's JSON, kept in localStorage and
 // readable/settable as window.desktop.layout (an agent may propose one); the Developer drawer shows it, the servers
@@ -15,6 +15,7 @@ import Alpine from './vendor/alpine-csp-3.17.5.esm.min.js';
 import { createDockview, themeDark, themeLight } from './vendor/dockview-core-8.6.2.esm.min.js';
 import { McpClient, APP_MIME } from './js/mcp-client.js';
 import { ViewHost } from './js/bridge.js';
+import { connectServer } from './js/server.js';
 import { viewUri, uiMeta, cleanOrigin, isObj, styleVariables } from './js/bridge-core.js';
 import { LAYOUT_KEY, MIN_SIZE, layoutProblems, placeNewView, floatBounds } from './js/layout.js';
 import { SETTINGS_KEY, SETTINGS, cleanSettings, resolveTheme, dockOptions } from './js/settings.js';
@@ -55,7 +56,7 @@ function applySettings() {
   dock.updateOptions({ theme: dockTheme(), ...dockOptions(settings) });
   for (const h of hosts) h.themeChanged(theme());
 }
-// The settings file, when the server keeps files: each user's own under a sign-in page (portal, sso), else one.
+// The settings file, when the server keeps files: each signed-in user's own (password, portal, sso), one for all with sign-in off.
 const SETTINGS_FILE = '_files/settings.json';
 async function loadSettings() {
   try { const r = await fetch('_session', { cache: 'no-store' }); if (r.ok) session = { ...session, ...(await r.json()) }; } catch (e) { /* an older server */ }
@@ -118,6 +119,10 @@ async function connect(server) {
   server.views = collectViews(server, resources, tools);
 }
 
+// Connect, or try again when it was down (js/server.js); `changed` redraws the cards once the page is up.
+let changed = () => {};
+const join = server => connectServer(server, connect, changed);
+
 // An app's URL, when it is an absolute http(s) URL; the page's CSP frame-src (Caddy) still decides what may load.
 function appUrl(u) {
   try { const url = new URL(u); return (url.protocol === 'http:' || url.protocol === 'https:') ? url.href : null; } catch (e) { return null; }
@@ -167,7 +172,8 @@ function webPanel() {
 function viewPanel() {
   const element = document.createElement('div');
   element.className = 'view-panel';
-  let host = null, observer = null, gone = false;
+  let host = null, observer = null, gone = false, waitingFor = null;
+  const reload = () => load(waitingFor.params);
   async function load(params) {
     message(element, 'Opening…');
     await serversListed;
@@ -175,7 +181,14 @@ function viewPanel() {
     const server = servers.get(params.server);
     if (!server) return message(element, `This view belongs to "${params.server}", which this desktop does not connect to (servers.json).`, true);
     if (!sandboxOrigin) return message(element, 'Views cannot be shown: config.json has no sandbox origin. See README.md.', true);
-    try { await server.ready; } catch (e) { return message(element, `${server.title} is not running, so this view cannot load.${START_HINT ? ' ' + START_HINT : ''}`, true); }
+    try { await join(server); } catch (e) {
+      if (gone) return;
+      // loads by itself once the server answers (Try again on its card, or this window's button on the taskbar)
+      waitingFor = { server, params };
+      server.waiting.add(reload);
+      return message(element, `${server.title} is not running, so this view cannot load.${START_HINT ? ' ' + START_HINT : ''}`, true);
+    }
+    if (gone) return;
     const view = server.views.get(params.uri);
     if (!view) return message(element, `${server.title} no longer offers this view (${params.uri}).`, true);
     let res;
@@ -199,7 +212,7 @@ function viewPanel() {
   return {
     element,
     init(p) { load(p.params || {}); },
-    dispose() { gone = true; if (observer) observer.disconnect(); if (host) { hosts.delete(host); host.dispose('panel closed'); } },
+    dispose() { gone = true; if (waitingFor) waitingFor.server.waiting.delete(reload); if (observer) observer.disconnect(); if (host) { hosts.delete(host); host.dispose('panel closed'); } },
   };
 }
 
@@ -330,6 +343,9 @@ function closeGroup(g) { minimised.delete(g.id); for (const p of [...g.panels]) 
 // hidden: the title bar says it) and hide the minimised ones. Runs after every layout change.
 function decorate() {
   if (!dock) return;
+  // Dockview stops a resize at 20x20 and, held larger by CSS, would slide the window instead: give it our minimum.
+  // Statics of its overlay class (8.6.2), which it does not export, so reached through a floating group.
+  for (const fg of dock.component?.floatingGroups || []) Object.assign(fg.overlay.constructor, { MINIMUM_WIDTH: MIN_SIZE.width, MINIMUM_HEIGHT: MIN_SIZE.height });
   const ids = new Set(dock.groups.map(g => g.id));
   for (const id of minimised) if (!ids.has(id)) minimised.delete(id);
   if (!dock.groups.some(isGrid)) dockedHidden = false;
@@ -354,15 +370,21 @@ function decorate() {
     }
     const p = g.activePanel;
     t.textContent = p ? p.title : '';
+    // a screen reader hears which window a button belongs to
+    frame.setAttribute('role', 'group');
+    frame.setAttribute('aria-label', t.textContent);
+    for (const [name, label] of [['minimise', 'Minimise'], ['dock', 'Dock'], ['close', 'Close']]) {
+      bar.querySelector(`.win-${name}`).setAttribute('aria-label', `${label} ${t.textContent}`);
+    }
     frame.classList.toggle('win-one', g.panels.length === 1);
     frame.classList.toggle('win-active', dock.activeGroup === g);
     frame.classList.toggle('win-minimised', minimised.has(g.id));
     const max = isMaximised(frame), mb = bar.querySelector('.win-maximise');
     frame.classList.toggle('win-max', max);
-    if (mb && mb.dataset.max !== String(max)) {
-      mb.dataset.max = String(max);
+    if (mb) {
       const label = max ? 'Restore' : 'Maximise';
-      mb.title = label; mb.setAttribute('aria-label', label); mb.replaceChildren(icon(max ? 'restore' : 'maximise'));
+      if (mb.dataset.max !== String(max)) { mb.dataset.max = String(max); mb.title = label; mb.replaceChildren(icon(max ? 'restore' : 'maximise')); }
+      mb.setAttribute('aria-label', `${label} ${t.textContent}`);
     }
   }
 }
@@ -449,6 +471,7 @@ Alpine.data('desk', () => ({
   get healthTip() { return this.states.map(p => `${p.title}: ${p.statusText}`).join('\n'); },
 
   async init() {
+    changed = () => this.refresh();
     applySettings();
     mountDock(() => this.syncOpen());
     window.desktop = {
@@ -459,7 +482,7 @@ Alpine.data('desk', () => ({
     const sync = () => this.syncOpen();
     dock.onDidAddPanel(sync); dock.onDidRemovePanel(sync); dock.onDidActivePanelChange(sync);
     dock.onDidLayoutChange(sync); dock.onDidActiveGroupChange(sync);
-    window.addEventListener('keydown', e => { if (e.key === 'Escape') this.startOpen = false; });
+    window.addEventListener('keydown', e => { if (e.key === 'Escape' && this.startOpen) this.leaveStart(); });
     this.syncOpen();
     if (darkQuery && darkQuery.addEventListener) {
       darkQuery.addEventListener('change', () => { if (settings.appearance === 'system') applySettings(); });
@@ -490,11 +513,10 @@ Alpine.data('desk', () => ({
       if (!isObj(s) || typeof s.name !== 'string' || typeof s.url !== 'string') continue;
       const server = { name: s.name, title: typeof s.title === 'string' && s.title ? s.title : s.name,
                        about: typeof s.about === 'string' ? s.about : '', viewTitles: isObj(s.viewTitles) ? { ...s.viewTitles } : {},
-                       url: s.url, client: new McpClient(s.url), views: new Map(), tools: [], state: 'checking', error: '' };
-      server.ready = connect(server).then(() => { server.state = 'up'; }, e => { server.state = 'down'; server.error = e.message; throw e; });
-      server.ready.catch(() => {});
+                       url: s.url, client: new McpClient(s.url), views: new Map(), tools: [], state: 'checking', error: '',
+                       failed: false, ready: null, waiting: new Set() };
       servers.set(s.name, server);
-      server.ready.then(() => this.refresh(), () => this.refresh());
+      join(server);
     }
     listed();
     this.refresh();
@@ -509,8 +531,8 @@ Alpine.data('desk', () => ({
                                                        openLabel: `Open ${v.title} (${s.title})`, tip: v.description ? `${v.title} (${s.title}): ${v.description}` : `${v.title} (${s.title})` }));
       return { name: s.name, title: s.title, about: s.about, state: s.state, statusText, hasStatus: true,
                statusClass: s.state, dotClass: s.state === 'up' ? 'ok' : s.state === 'down' ? 'down' : '',
-               hasProblem: s.state === 'down', problem: `It does not answer at ${s.url}.${START_HINT ? ' ' + START_HINT : ''}`,
-               views, cardClass: 'card', hasLink: false, link: '',
+               hasProblem: s.state === 'down' || (s.state === 'checking' && s.failed), problem: `It does not answer at ${s.url}.${START_HINT ? ' ' + START_HINT : ''}`,
+               retryLabel: `Try ${s.title} again`, views, cardClass: 'card', hasLink: false, link: '',
                noViews: s.state === 'up' && !views.length,
                noViewsText: 'No views: it works through the agent\'s tools.',
                detail: `${s.url} · ${s.state}${info ? ` · ${info.name} ${info.version || ''}` : ''}${s.error ? ` · ${s.error}` : ''}` };
@@ -518,7 +540,7 @@ Alpine.data('desk', () => ({
     // a web UI's card: its window, and the same page in a tab of its own (some UIs are better full size)
     const appCards = [...apps.values()].map(a => ({
       name: a.name, title: a.title, about: a.about, hasStatus: false, statusText: '', statusClass: '', dotClass: '',
-      hasProblem: false, problem: '', cardClass: 'card', hasLink: true, link: a.url, linkLabel: `Open ${a.title} in a new tab`,
+      hasProblem: false, problem: '', retryLabel: '', cardClass: 'card', hasLink: true, link: a.url, linkLabel: `Open ${a.title} in a new tab`,
       noViews: false, noViewsText: '',
       views: [{ key: `app|${a.name}`, component: 'web', params: { app: a.name, product: a.title }, title: a.window, product: a.title,
                 openLabel: `Open ${a.window} (${a.title})`, tip: `${a.window} (${a.title}): ${a.url}` }] }));
@@ -543,7 +565,7 @@ Alpine.data('desk', () => ({
   },
 
   openView(v) {
-    this.startOpen = false;
+    if (this.startOpen) this.leaveStart();
     const existing = dock.getPanel(v.key);
     if (existing) { restore(existing.group); existing.api.setActive(); this.syncOpen(); return; }
     const grid = dock.groups.filter(g => g.api.location.type === 'grid').map(g => g.id);
@@ -554,11 +576,15 @@ Alpine.data('desk', () => ({
                     ...placeNewView(grid, active, settings.newWindows, settings.floating, floatingGroups().length, workArea()) });
     this.syncOpen();
   },
+  // A card's Try again: a server that was down is asked once more.
+  retry(p) { const s = servers.get(p.name); if (s) join(s); },
   // A taskbar button: brings its window to the front, or minimises it when it is in front already (a floating one).
   taskClick(w) {
     const p = dock.getPanel(w.key);
     if (!p) return;
     const g = p.group;
+    const s = p.params && servers.get(p.params.server);
+    if (s && s.state === 'down') join(s);
     if (isMinimised(g)) restore(g);
     else if (dock.activePanel === p) { minimise(g); this.syncOpen(); return; }
     p.api.setActive();
@@ -566,8 +592,10 @@ Alpine.data('desk', () => ({
   },
   toggleStart() { this.startOpen = !this.startOpen; },
   closeStart() { this.startOpen = false; },
+  // Closed from inside (Escape, or one of its buttons): focus goes back to Start, not to the top of the page.
+  leaveStart() { this.startOpen = false; document.getElementById('start').focus(); },
   // Show the desktop: every window minimised.
-  showDesktop() { this.startOpen = false; for (const g of floatingGroups()) minimised.add(g.id); dockedHidden = dock.groups.some(isGrid); this.syncOpen(); },
+  showDesktop() { this.leaveStart(); for (const g of floatingGroups()) minimised.add(g.id); dockedHidden = dock.groups.some(isGrid); this.syncOpen(); },
   toggleDev() { this.devOpen = !this.devOpen; if (this.devOpen) { this.setOpen = false; this.refreshLog(); this.showLayout(); } },
   toggleSettings() { this.setOpen = !this.setOpen; if (this.setOpen) { this.devOpen = false; this.showSettings(); } },
 

@@ -87,17 +87,23 @@ export class McpClient {
     return res.result;
   }
 
-  connect() { return (this.ready = this.ready || this.initialize()); }
+  // Initialises once; a failure is not kept, so the next request tries again.
+  connect() {
+    return (this.ready = this.ready || this.initialize().catch(e => { this.ready = null; throw e; }));
+  }
 
   // A request; initialises on first use and once more if the server forgot the session (404).
   async request(method, params) {
     await this.connect();
     const send = () => this.post({ jsonrpc: '2.0', id: this.nextId++, method, ...(params === undefined ? {} : { params }) });
     let res;
+    const session = this.sessionId;
     try { res = await send(); }
     catch (e) {
-      if (e.status !== 404 || !this.sessionId) throw e;
-      this.ready = null; await this.connect(); res = await send();
+      if (e.status !== 404 || !session) throw e;
+      // requests in flight together all get the 404: the first starts a new session, the others wait for it
+      if (this.sessionId === session) this.ready = null;
+      await this.connect(); res = await send();
     }
     if (res.error) throw new McpError(res.error.message, res.error.code, res.error.data);
     return res.result;

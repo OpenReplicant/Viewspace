@@ -5,6 +5,7 @@ import { classify, viewUri, visibleToApp, cleanCsp, buildCsp, injectCsp, allowAt
 import { layoutProblems, placeNewView, floatBounds, MIN_SIZE, FLOAT_SIZE, CASCADE } from '../web/js/layout.js';
 import { cleanSettings, resolveTheme, dockOptions, DEFAULTS } from '../web/js/settings.js';
 import { parseSse, McpClient } from '../web/js/mcp-client.js';
+import { connectServer } from '../web/js/server.js';
 
 // JSON-RPC shape
 assert.equal(classify({ jsonrpc: '2.0', id: 1, method: 'ping' }), 'request');
@@ -108,6 +109,39 @@ assert.deepEqual(calls[0].ext, { 'io.modelcontextprotocol/ui': { mimeTypes: ['te
 assert.ok(calls[0].accept.includes('text/event-stream') && calls[0].sid === undefined);
 assert.equal(calls.filter(c => c.method === 'initialize').length, 2);          // re-initialised after the 404
 assert.equal(calls.at(-1).sid, 'S2'); assert.equal(calls.at(-1).ver, '2025-06-18');
+// a failed initialize is not kept: the next request tries again
+let down = true;
+const flaky = new McpClient('/mcp/x/mcp', { fetch: (u, i) => down ? Promise.resolve(reply('no', { status: 502 })) : fake(u, i) });
+await assert.rejects(flaky.listTools(), /HTTP 502/);
+down = false;
+assert.deepEqual(await flaky.listTools(), [{ name: 't' }]);
+// a restarted server: requests in flight together share one new session
+let live = 'A', inits = 0;
+const restarting = new McpClient('/mcp/x/mcp', { fetch: async (u, i) => {
+  const m = JSON.parse(i.body);
+  if (m.method === 'initialize') { inits++; return reply(JSON.stringify({ jsonrpc: '2.0', id: m.id, result: { protocolVersion: '2025-06-18' } }), { sid: live }); }
+  if (m.method === 'notifications/initialized') return reply('', { status: 202 });
+  if (i.headers['Mcp-Session-Id'] !== live) return reply('gone', { status: 404 });
+  return reply(JSON.stringify({ jsonrpc: '2.0', id: m.id, result: {} }));
+} });
+await restarting.connect();
+live = 'B';
+await Promise.all([restarting.request('a'), restarting.request('b'), restarting.request('c')]);
+assert.equal(inits, 2);
+// the desktop's connection to a server: one that was down is tried again, one up or being tried is not
+let answers = false, tries = 0, changes = [], reloaded = 0;
+const srv = { waiting: new Set() };
+const attempt = () => connectServer(srv, async () => { tries++; if (!answers) throw new Error('no'); }, () => changes.push(srv.state));
+await assert.rejects(attempt(), /no/);
+assert.deepEqual([srv.state, srv.error, srv.failed], ['down', 'no', true]);
+srv.waiting.add(() => reloaded++);
+await assert.rejects(attempt(), /no/);
+assert.equal(reloaded, 0);
+answers = true;
+await Promise.all([attempt(), attempt()]);
+await attempt();
+assert.deepEqual([tries, reloaded, srv.waiting.size, srv.state, srv.error, srv.failed], [3, 1, 0, 'up', '', false]);
+assert.deepEqual(changes, ['checking', 'down', 'checking', 'down', 'checking', 'up']);
 // the theme: the spec's 76 standard variables; only those, with plain values, reach a view in hostContext.styles
 assert.equal(STYLE_VARIABLES.length, 76);
 assert.equal(new Set(STYLE_VARIABLES).size, 76);

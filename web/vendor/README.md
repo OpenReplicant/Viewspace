@@ -1,7 +1,7 @@
 # Vendored front-end libraries
 
 Served with the desktop, so it needs no CDN and no build. Restored unchanged from Substrate's own history (commit
-`97f63b5`, `workbench/web/vendor/`; the workbench was removed in S-228). The test `scripts/tests/test_desktop.py`
+`97f63b5`, `workbench/web/vendor/`; the workbench was removed in S-228). The test `viewspace_test.go`
 checks every file against the hashes below.
 
 | File | Package | Licence | sha256 |

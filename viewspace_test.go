@@ -28,6 +28,22 @@ func read(t *testing.T, path string) string {
 	return string(b)
 }
 
+// A file without its comments, so that a line commented out does not pass for one in force: the Caddyfile's lines
+// starting with #, a stylesheet's /* */, a page's <!-- -->.
+func code(t *testing.T, path string) string {
+	t.Helper()
+	comment := map[string]string{".css": `(?s)/\*.*?\*/`, ".html": `(?s)<!--.*?-->`}[filepath.Ext(path)]
+	if comment == "" {
+		comment = `(?m)^[ \t]*#.*$`
+	}
+	return regexp.MustCompile(comment).ReplaceAllString(read(t, path), "")
+}
+
+// Is line a whole line of s (indentation aside)?
+func hasLine(s, line string) bool {
+	return regexp.MustCompile(`(?m)^[ \t]*` + regexp.QuoteMeta(line) + `[ \t]*$`).MatchString(s)
+}
+
 func TestVendoredFilesMatchTheirHashes(t *testing.T) {
 	readme := read(t, "web/vendor/README.md")
 	found := regexp.MustCompile("`([^`]+\\.(?:js|css))`.*?`([0-9a-f]{64})`").FindAllStringSubmatch(readme, -1)
@@ -140,7 +156,7 @@ func TestScriptsLoadOnlyLocalModules(t *testing.T) {
 
 // The Caddyfile sends the page's policy and serves exactly the sandbox's files on the sandbox origin.
 func TestCaddyServesThePageAndSandbox(t *testing.T) {
-	caddy := read(t, "Caddyfile")
+	caddy := code(t, "Caddyfile")
 	policy := []string{"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; ",
 		"frame-src ", "; object-src 'none'; base-uri 'none'; form-action 'none'"}
 	for _, piece := range policy {
@@ -179,7 +195,7 @@ func TestWebIsEmbedded(t *testing.T) {
 // parts. The views' frames are not inside those: Dockview draws a panel kept in place ('always') in a layer of its own,
 // .dv-render-overlay, which must take clicks too, or no view can be clicked.
 func TestViewsTakeClicks(t *testing.T) {
-	css := read(t, "web/style.css")
+	css := code(t, "web/style.css")
 	if !regexp.MustCompile(`#dock\s*\{[^}]*pointer-events:\s*none`).MatchString(css) {
 		return // the window layer takes clicks itself: nothing to give back
 	}
@@ -202,7 +218,7 @@ func TestBridge(t *testing.T) {
 
 // Signing in: the key's cookie stays out of scripts and other sites' requests, and never reaches a web UI.
 func TestSigningInKeepsTheKeyInCaddy(t *testing.T) {
-	caddy := read(t, "Caddyfile")
+	caddy := code(t, "Caddyfile")
 	for _, want := range []string{
 		`Set-Cookie "viewspace_key={viewspace_key}; Path=/; HttpOnly; SameSite=Strict"`,
 		`header_up Cookie "viewspace_key=[^;]*;? ?" ""`,
@@ -218,7 +234,7 @@ func TestSigningInKeepsTheKeyInCaddy(t *testing.T) {
 // Each VIEWSPACE_SIGNIN and VIEWSPACE_FILES value names its parts: the global options it imports (caddy/) and the
 // snippet the desktop's site imports.
 func TestEachToggleHasItsParts(t *testing.T) {
-	caddy := read(t, "Caddyfile")
+	caddy := code(t, "Caddyfile")
 	for _, want := range []string{
 		"import {$VIEWSPACE_CADDY:/srv/caddy}/options-{$VIEWSPACE_SIGNIN:password}.caddy",
 		"import signin_{$VIEWSPACE_SIGNIN:password}",
@@ -265,6 +281,62 @@ func TestEachToggleHasItsParts(t *testing.T) {
 	for _, mode := range []string{"off", "on"} {
 		if !strings.Contains(caddy, "(files_"+mode+")") {
 			t.Errorf("Caddyfile: no snippet files_%s", mode)
+		}
+	}
+}
+
+// An MCP server is another program: the desktop's password, key and session do not go to it.
+func TestMCPServersGetNoCredentials(t *testing.T) {
+	m := regexp.MustCompile(`(?s)\n\(mcp\) \{\n.*?\n\}\n`).FindString(code(t, "Caddyfile"))
+	for _, want := range []string{"header_up -Authorization", "header_up -Cookie"} {
+		if !hasLine(m, want) {
+			t.Errorf("Caddyfile (mcp): no %q", want)
+		}
+	}
+}
+
+// A web UI that is down says so in its window: Caddy's own answer to it is empty.
+func TestDownWebUIsSaySo(t *testing.T) {
+	m := regexp.MustCompile(`(?s)\n\(app\) \{\n.*?\n\}\n`).FindString(code(t, "Caddyfile"))
+	if !hasLine(m, "handle_errors 502 503 504 {") {
+		t.Error("Caddyfile (app): no handle_errors for a web UI that does not answer")
+	}
+}
+
+// A view's frame is drawn over the inside of its window, so resize handles must reach outwards and not be clipped.
+func TestFloatingWindowsCanBeResized(t *testing.T) {
+	css := code(t, "web/style.css")
+	box := regexp.MustCompile(`(?m)^#dock \.dv-resize-container \{[^}]*\}`).FindString(css)
+	if strings.Contains(box, "overflow") || !strings.Contains(box, "min-width: 320px") || !strings.Contains(box, "min-height: 200px") {
+		t.Errorf("web/style.css: a floating window must not clip its resize handles, nor go under MIN_SIZE: %q", box)
+	}
+	for _, want := range []string{
+		"#dock .dv-resize-container > .dv-resize-handle-left { left: auto; right: 100%; width: 6px; }",
+		"#dock .dv-resize-container > .dv-resize-handle-right { left: 100%; width: 6px; }",
+		"#dock .dv-resize-container > .dv-resize-handle-bottom { top: 100%; height: 6px; }",
+	} {
+		if !hasLine(css, want) {
+			t.Errorf("web/style.css: no %q", want)
+		}
+	}
+}
+
+// Start's list is plain buttons: the ARIA menu role promises arrow keys, which it has not.
+func TestStartListIsNotAnARIAMenu(t *testing.T) {
+	if regexp.MustCompile(`role="menu|aria-haspopup="menu`).MatchString(code(t, "web/index.html")) {
+		t.Error("web/index.html: role=menu without arrow-key handling")
+	}
+}
+
+// Dockview's own smallest window is 20x20; app.js raises it through statics that an upgrade could rename.
+func TestDockviewHasOurMinimum(t *testing.T) {
+	want := "for (const fg of dock.component?.floatingGroups || []) Object.assign(fg.overlay.constructor, { MINIMUM_WIDTH: MIN_SIZE.width, MINIMUM_HEIGHT: MIN_SIZE.height });"
+	if !hasLine(read(t, "web/app.js"), want) {
+		t.Error("web/app.js does not give Dockview the minimum size")
+	}
+	for _, static := range []string{".MINIMUM_WIDTH=", ".MINIMUM_HEIGHT="} {
+		if !strings.Contains(read(t, "web/vendor/dockview-core-8.6.2.esm.min.js"), static) {
+			t.Errorf("the vendored Dockview has no %q: find its minimum size again", static)
 		}
 	}
 }

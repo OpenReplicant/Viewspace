@@ -117,7 +117,7 @@ apps.add_html_resource("ui://clock/app.html", "<!doctype html><html>...</html>",
 mcp = MCPServer("clock", extensions=[apps])
 mcp.run("streamable-http", host="127.0.0.1", port=8000)   # endpoint http://127.0.0.1:8000/mcp
 ```
-(Import path `mcp.server.mcpserver` verified by the fixture, `dev/fixture_server.py`. **[checked]** `Apps.tool` requires `resource_uri`: a tool with no view is registered on the `MCPServer` (`@mcp.tool`) after construction, not on `apps`. `annotations={"readOnlyHint": True}` passes through to `tools/list`. `tools/list` and `resources/read` carry `_meta.ui` as documented; `resources/list` entries carry `_meta.ui` too.)
+(Import path `mcp.server.mcpserver` verified with a Python fixture server, since replaced by Go's `cmd/viewspace-fixture`. **[checked]** `Apps.tool` requires `resource_uri`: a tool with no view is registered on the `MCPServer` (`@mcp.tool`) after construction, not on `apps`. `annotations={"readOnlyHint": True}` passes through to `tools/list`. `tools/list` and `resources/read` carry `_meta.ui` as documented; `resources/list` entries carry `_meta.ui` too.)
 
 Streamable HTTP in `mcp/server/mcpserver/server.py`:
 - `MCPServer.run(transport="streamable-http", *, host="127.0.0.1", port=8000, streamable_http_path="/mcp", json_response=False, stateless_http=False, event_store, retry_interval, max_request_body_size, session_idle_timeout, max_sessions, transport_security)`.

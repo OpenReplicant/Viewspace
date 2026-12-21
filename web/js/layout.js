@@ -1,4 +1,4 @@
-// The workspace layout, pure part (node-tested in scripts/tests/desktop_bridge.test.mjs): what a saved or proposed
+// The workspace layout, pure part (node-tested in test/bridge.test.mjs): what a saved or proposed
 // layout must satisfy before the desktop applies it, and where a new view goes. app.js does the Dockview calls.
 // A layout is Dockview's toJSON(): {grid: {root, width, height, orientation}, panels: {id: {...}}, activeGroup?,
 // floatingGroups?: [{data, position: {width, height, ...}}], popoutGroups?}.

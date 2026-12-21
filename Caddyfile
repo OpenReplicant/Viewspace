@@ -23,7 +23,7 @@
 #                              (HOST:PORT) per request, for the signed-in user (portal or sso)
 #   Files (README, "Files"):
 #   VIEWSPACE_FILES {off}      on: /_files/ is a WebDAV folder the page keeps its settings in (each signed-in user's
-#                              own under portal and sso); needs the Caddy of caddy/Containerfile
+#                              own, one for all with sign-in off); needs the Caddy of caddy/Containerfile
 #   VIEWSPACE_STATE {/data/viewspace}  where the server keeps what it writes (files/, portal's users.json); writable
 {
 	admin off
@@ -110,10 +110,14 @@
 #  - header_up Host: the MCP SDKs answer 421 to a Host that is not localhost (DNS-rebinding protection), so the
 #    upstream sees its own address, not the browser's.
 #  - flush_interval -1: Server-Sent Events are written through at once.
+#  - the browser's Authorization (under password: the desktop's name and password) and Cookie (the desktop's key or
+#    session) stay here: the server gets neither.
 (mcp) {
 	handle_path /mcp/{args[0]}/* {
 		reverse_proxy {args[1]} {
 			header_up Host {upstream_hostport}
+			header_up -Authorization
+			header_up -Cookie
 			flush_interval -1
 		}
 	}
@@ -125,6 +129,7 @@
 #  - under portal and sso, only a signed-in user reaches it (the desktop's sign-in page, the same session);
 #  - a signed-in user's request gets that user's credential for it as its Authorization (credentials_*, below); one
 #    without gets the web UI's own sign-in. The desktop's cookies never reach it.
+#  - when the web UI, or what gives its credential, does not answer, the window says so instead of being empty.
 (app_upstream) {
 	header_up Cookie "viewspace_key=[^;]*;? ?" ""
 	header_up Cookie "AUTHP_[A-Z_]*=[^;]*;? ?" ""
@@ -186,6 +191,9 @@
 (app) {
 	http://:{args[1]} {
 		bind 127.0.0.1
+		handle_errors 502 503 504 {
+			respond "{args[0]} cannot be opened: it, or what signs you in to it, does not answer. Either may be stopped or still starting. Close this window and open it again." {err.status_code}
+		}
 		# one route, so each step runs after the one before it (Caddy would order authorize after map)
 		route {
 			import app_signin_{$VIEWSPACE_SIGNIN:password}
