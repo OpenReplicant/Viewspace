@@ -34,6 +34,7 @@
               </div>
               <p class="about" x-text="p.about"></p>
               <p class="problem" x-show="p.hasProblem" x-text="p.problem"></p>
+              <button type="button" class="btn retry" x-show="p.hasProblem" :aria-label="p.retryLabel" @click="retry(p)">Try again</button>
               <div class="card-views">
                 <template x-for="v in p.views" :key="v.key">
                   <button type="button" class="btn primary open-view" :aria-label="v.openLabel" @click="openView(v)" x-text="v.title"></button>

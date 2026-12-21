@@ -177,6 +177,7 @@ float, be dragged, and fill the tab bar when alone. The drawer also shows what t
   restrictive script CSP on `sandbox.html` (the inner frame inherits it; the per-view CSP is a `<meta>`).
 - `js/mcp-client.js`: the browser MCP client (initialize with the `io.modelcontextprotocol/ui` extension, session id,
   JSON or SSE replies, tools/list, resources/list, resources/read, tools/call, one re-initialise on a lost session).
+- `js/server.js`: connecting to a server, again when it was down (node-tested).
 - `js/bridge-core.js`: pure validation and decisions (node-tested). `js/bridge.js`: the iframe and the calls.
   `js/layout.js`: the layout checks and where a new view goes; `js/settings.js`: the settings (both node-tested).
 - `sandbox.html`, `sandbox.js`: the proxy.

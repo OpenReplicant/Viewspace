@@ -15,6 +15,7 @@ import Alpine from './vendor/alpine-csp-3.17.5.esm.min.js';
 import { createDockview, themeDark, themeLight } from './vendor/dockview-core-8.6.2.esm.min.js';
 import { McpClient, APP_MIME } from './js/mcp-client.js';
 import { ViewHost } from './js/bridge.js';
+import { connectServer } from './js/server.js';
 import { viewUri, uiMeta, cleanOrigin, isObj, styleVariables } from './js/bridge-core.js';
 import { LAYOUT_KEY, MIN_SIZE, layoutProblems, placeNewView, floatBounds } from './js/layout.js';
 import { SETTINGS_KEY, SETTINGS, cleanSettings, resolveTheme, dockOptions } from './js/settings.js';
@@ -118,6 +119,10 @@ async function connect(server) {
   server.views = collectViews(server, resources, tools);
 }
 
+// Connect, or try again when it was down (js/server.js); `changed` redraws the cards once the page is up.
+let changed = () => {};
+const join = server => connectServer(server, connect, changed);
+
 // An app's URL, when it is an absolute http(s) URL; the page's CSP frame-src (Caddy) still decides what may load.
 function appUrl(u) {
   try { const url = new URL(u); return (url.protocol === 'http:' || url.protocol === 'https:') ? url.href : null; } catch (e) { return null; }
@@ -167,7 +172,8 @@ function webPanel() {
 function viewPanel() {
   const element = document.createElement('div');
   element.className = 'view-panel';
-  let host = null, observer = null, gone = false;
+  let host = null, observer = null, gone = false, waitingFor = null;
+  const reload = () => load(waitingFor.params);
   async function load(params) {
     message(element, 'Opening…');
     await serversListed;
@@ -175,7 +181,14 @@ function viewPanel() {
     const server = servers.get(params.server);
     if (!server) return message(element, `This view belongs to "${params.server}", which this desktop does not connect to (servers.json).`, true);
     if (!sandboxOrigin) return message(element, 'Views cannot be shown: config.json has no sandbox origin. See README.md.', true);
-    try { await server.ready; } catch (e) { return message(element, `${server.title} is not running, so this view cannot load.${START_HINT ? ' ' + START_HINT : ''}`, true); }
+    try { await join(server); } catch (e) {
+      if (gone) return;
+      // loads by itself once the server answers (Try again on its card, or this window's button on the taskbar)
+      waitingFor = { server, params };
+      server.waiting.add(reload);
+      return message(element, `${server.title} is not running, so this view cannot load.${START_HINT ? ' ' + START_HINT : ''}`, true);
+    }
+    if (gone) return;
     const view = server.views.get(params.uri);
     if (!view) return message(element, `${server.title} no longer offers this view (${params.uri}).`, true);
     let res;
@@ -199,7 +212,7 @@ function viewPanel() {
   return {
     element,
     init(p) { load(p.params || {}); },
-    dispose() { gone = true; if (observer) observer.disconnect(); if (host) { hosts.delete(host); host.dispose('panel closed'); } },
+    dispose() { gone = true; if (waitingFor) waitingFor.server.waiting.delete(reload); if (observer) observer.disconnect(); if (host) { hosts.delete(host); host.dispose('panel closed'); } },
   };
 }
 
@@ -330,6 +343,9 @@ function closeGroup(g) { minimised.delete(g.id); for (const p of [...g.panels]) 
 // hidden: the title bar says it) and hide the minimised ones. Runs after every layout change.
 function decorate() {
   if (!dock) return;
+  // Dockview stops a resize at 20x20 and, held larger by CSS, would slide the window instead: give it our minimum.
+  // Statics of its overlay class (8.6.2), which it does not export, so reached through a floating group.
+  for (const fg of dock.component?.floatingGroups || []) Object.assign(fg.overlay.constructor, { MINIMUM_WIDTH: MIN_SIZE.width, MINIMUM_HEIGHT: MIN_SIZE.height });
   const ids = new Set(dock.groups.map(g => g.id));
   for (const id of minimised) if (!ids.has(id)) minimised.delete(id);
   if (!dock.groups.some(isGrid)) dockedHidden = false;
@@ -455,6 +471,7 @@ Alpine.data('desk', () => ({
   get healthTip() { return this.states.map(p => `${p.title}: ${p.statusText}`).join('\n'); },
 
   async init() {
+    changed = () => this.refresh();
     applySettings();
     mountDock(() => this.syncOpen());
     window.desktop = {
@@ -496,11 +513,10 @@ Alpine.data('desk', () => ({
       if (!isObj(s) || typeof s.name !== 'string' || typeof s.url !== 'string') continue;
       const server = { name: s.name, title: typeof s.title === 'string' && s.title ? s.title : s.name,
                        about: typeof s.about === 'string' ? s.about : '', viewTitles: isObj(s.viewTitles) ? { ...s.viewTitles } : {},
-                       url: s.url, client: new McpClient(s.url), views: new Map(), tools: [], state: 'checking', error: '' };
-      server.ready = connect(server).then(() => { server.state = 'up'; }, e => { server.state = 'down'; server.error = e.message; throw e; });
-      server.ready.catch(() => {});
+                       url: s.url, client: new McpClient(s.url), views: new Map(), tools: [], state: 'checking', error: '',
+                       failed: false, ready: null, waiting: new Set() };
       servers.set(s.name, server);
-      server.ready.then(() => this.refresh(), () => this.refresh());
+      join(server);
     }
     listed();
     this.refresh();
@@ -515,8 +531,8 @@ Alpine.data('desk', () => ({
                                                        openLabel: `Open ${v.title} (${s.title})`, tip: v.description ? `${v.title} (${s.title}): ${v.description}` : `${v.title} (${s.title})` }));
       return { name: s.name, title: s.title, about: s.about, state: s.state, statusText, hasStatus: true,
                statusClass: s.state, dotClass: s.state === 'up' ? 'ok' : s.state === 'down' ? 'down' : '',
-               hasProblem: s.state === 'down', problem: `It does not answer at ${s.url}.${START_HINT ? ' ' + START_HINT : ''}`,
-               views, cardClass: 'card', hasLink: false, link: '',
+               hasProblem: s.state === 'down' || (s.state === 'checking' && s.failed), problem: `It does not answer at ${s.url}.${START_HINT ? ' ' + START_HINT : ''}`,
+               retryLabel: `Try ${s.title} again`, views, cardClass: 'card', hasLink: false, link: '',
                noViews: s.state === 'up' && !views.length,
                noViewsText: 'No views: it works through the agent\'s tools.',
                detail: `${s.url} · ${s.state}${info ? ` · ${info.name} ${info.version || ''}` : ''}${s.error ? ` · ${s.error}` : ''}` };
@@ -524,7 +540,7 @@ Alpine.data('desk', () => ({
     // a web UI's card: its window, and the same page in a tab of its own (some UIs are better full size)
     const appCards = [...apps.values()].map(a => ({
       name: a.name, title: a.title, about: a.about, hasStatus: false, statusText: '', statusClass: '', dotClass: '',
-      hasProblem: false, problem: '', cardClass: 'card', hasLink: true, link: a.url, linkLabel: `Open ${a.title} in a new tab`,
+      hasProblem: false, problem: '', retryLabel: '', cardClass: 'card', hasLink: true, link: a.url, linkLabel: `Open ${a.title} in a new tab`,
       noViews: false, noViewsText: '',
       views: [{ key: `app|${a.name}`, component: 'web', params: { app: a.name, product: a.title }, title: a.window, product: a.title,
                 openLabel: `Open ${a.window} (${a.title})`, tip: `${a.window} (${a.title}): ${a.url}` }] }));
@@ -560,11 +576,15 @@ Alpine.data('desk', () => ({
                     ...placeNewView(grid, active, settings.newWindows, settings.floating, floatingGroups().length, workArea()) });
     this.syncOpen();
   },
+  // A card's Try again: a server that was down is asked once more.
+  retry(p) { const s = servers.get(p.name); if (s) join(s); },
   // A taskbar button: brings its window to the front, or minimises it when it is in front already (a floating one).
   taskClick(w) {
     const p = dock.getPanel(w.key);
     if (!p) return;
     const g = p.group;
+    const s = p.params && servers.get(p.params.server);
+    if (s && s.state === 'down') join(s);
     if (isMinimised(g)) restore(g);
     else if (dock.activePanel === p) { minimise(g); this.syncOpen(); return; }
     p.api.setActive();

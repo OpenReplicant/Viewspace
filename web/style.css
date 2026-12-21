@@ -258,6 +258,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
   margin: 0; padding: var(--s-space-2) var(--s-space-3); font-size: var(--font-text-sm-size); line-height: var(--font-text-sm-line-height);
   color: var(--color-text-primary); background: var(--color-background-danger); border-radius: var(--border-radius-md);
 }
+.card .retry { align-self: flex-start; }
 .card-views { display: flex; flex-wrap: wrap; gap: var(--s-space-2); margin-top: auto; padding-top: var(--s-space-2); }
 .card-views .none { margin: 0; font-size: var(--font-text-sm-size); color: var(--color-text-tertiary); }
 

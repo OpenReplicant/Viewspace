@@ -5,6 +5,7 @@ import { classify, viewUri, visibleToApp, cleanCsp, buildCsp, injectCsp, allowAt
 import { layoutProblems, placeNewView, floatBounds, MIN_SIZE, FLOAT_SIZE, CASCADE } from '../web/js/layout.js';
 import { cleanSettings, resolveTheme, dockOptions, DEFAULTS } from '../web/js/settings.js';
 import { parseSse, McpClient } from '../web/js/mcp-client.js';
+import { connectServer } from '../web/js/server.js';
 
 // JSON-RPC shape
 assert.equal(classify({ jsonrpc: '2.0', id: 1, method: 'ping' }), 'request');
@@ -127,6 +128,20 @@ await restarting.connect();
 live = 'B';
 await Promise.all([restarting.request('a'), restarting.request('b'), restarting.request('c')]);
 assert.equal(inits, 2);
+// the desktop's connection to a server: one that was down is tried again, one up or being tried is not
+let answers = false, tries = 0, changes = [], reloaded = 0;
+const srv = { waiting: new Set() };
+const attempt = () => connectServer(srv, async () => { tries++; if (!answers) throw new Error('no'); }, () => changes.push(srv.state));
+await assert.rejects(attempt(), /no/);
+assert.deepEqual([srv.state, srv.error, srv.failed], ['down', 'no', true]);
+srv.waiting.add(() => reloaded++);
+await assert.rejects(attempt(), /no/);
+assert.equal(reloaded, 0);
+answers = true;
+await Promise.all([attempt(), attempt()]);
+await attempt();
+assert.deepEqual([tries, reloaded, srv.waiting.size, srv.state, srv.error, srv.failed], [3, 1, 0, 'up', '', false]);
+assert.deepEqual(changes, ['checking', 'down', 'checking', 'down', 'checking', 'up']);
 // the theme: the spec's 76 standard variables; only those, with plain values, reach a view in hostContext.styles
 assert.equal(STYLE_VARIABLES.length, 76);
 assert.equal(new Set(STYLE_VARIABLES).size, 76);
