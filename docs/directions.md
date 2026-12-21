@@ -47,8 +47,8 @@ The voice agent lives in the taskbar: you speak, windows open or move. Builds on
 One file space for apps and agents, with "open with" choosing a window; several people on one desktop, with presence;
 a catalog that installs a web UI or MCP server onto the desktop and into the credential store in one step.
 
-Files: the Files view already speaks WebDAV. JuiceFS (a POSIX file system on object storage) has a WebDAV gateway
-(`juicefs webdav`), so it can sit behind the same view; rsync moves files between machines. JuiceFS keeps its metadata
+Files: there is no Files window yet; Caddy already serves WebDAV at `/_files/` (README, "Files and settings"). JuiceFS (a POSIX file system on object storage) has a WebDAV gateway
+(`juicefs webdav`), so it can sit behind the same path; rsync moves files between machines. JuiceFS keeps its metadata
 in a database: SQLite for one machine, a shared one only when several machines mount the same volume.
 
 Signal: files shared between two machines, or between a person and an agent's workspace.

@@ -141,14 +141,14 @@
 </div>
 <footer class="taskbar">
   <div class="start-wrap" @click.outside="closeStart">
-    <button type="button" class="start" id="start" aria-haspopup="menu" aria-controls="start-menu" :aria-expanded="startExpanded" @click="toggleStart"><span class="mark" aria-hidden="true"></span><span class="brand-name" x-text="title">Viewspace</span></button>
-    <div class="start-menu" id="start-menu" role="menu" aria-labelledby="start" x-show="startOpen">
+    <button type="button" class="start" id="start" aria-controls="start-menu" :aria-expanded="startExpanded" @click="toggleStart"><span class="mark" aria-hidden="true"></span><span class="brand-name" x-text="title">Viewspace</span></button>
+    <div class="start-menu" id="start-menu" role="group" aria-labelledby="start" x-show="startOpen">
       <p class="start-head">Open a window</p>
       <template x-for="v in views" :key="v.key">
-        <button type="button" role="menuitem" class="start-item" :title="v.tip" @click="openView(v)"><span x-text="v.title"></span><span class="badge" x-text="v.product"></span></button>
+        <button type="button" class="start-item" :title="v.tip" @click="openView(v)"><span x-text="v.title"></span><span class="badge" x-text="v.product"></span></button>
       </template>
       <hr>
-      <button type="button" role="menuitem" class="start-item" @click="showDesktop">Show the desktop</button>
+      <button type="button" class="start-item" @click="showDesktop">Show the desktop</button>
     </div>
   </div>
   <nav class="tasks" id="tasks" aria-label="Open windows">

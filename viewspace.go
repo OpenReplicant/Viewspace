@@ -1,6 +1,6 @@
 // Package viewspace is a desktop for agent-first work: windows of MCP servers' ui:// views (an MCP Apps host) and of
 // web UIs, in one page. The page is static (web/, no build step) and runs behind Caddy (Caddyfile); this package holds
-// it as Web, for a Caddy module that serves it (README, "Next").
+// it as Web, for a Go program that would serve it (none does yet).
 package viewspace
 
 import (

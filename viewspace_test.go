@@ -268,3 +268,42 @@ func TestEachToggleHasItsParts(t *testing.T) {
 		}
 	}
 }
+
+// An MCP server is another program: the desktop's password, key and session do not go to it.
+func TestMCPServersGetNoCredentials(t *testing.T) {
+	m := regexp.MustCompile(`(?s)\n\(mcp\) \{\n.*?\n\}\n`).FindString(read(t, "Caddyfile"))
+	for _, want := range []string{"header_up -Authorization", "header_up -Cookie"} {
+		if !strings.Contains(m, want) {
+			t.Errorf("Caddyfile (mcp): no %q", want)
+		}
+	}
+}
+
+// A web UI that is down says so in its window: Caddy's own answer to it is empty.
+func TestDownWebUIsSaySo(t *testing.T) {
+	m := regexp.MustCompile(`(?s)\n\(app\) \{\n.*?\n\}\n`).FindString(read(t, "Caddyfile"))
+	if !strings.Contains(m, "handle_errors 502 503 504") {
+		t.Error("Caddyfile (app): no handle_errors for a web UI that does not answer")
+	}
+}
+
+// A view's frame is drawn over the inside of its window, so resize handles must reach outwards and not be clipped.
+func TestFloatingWindowsCanBeResized(t *testing.T) {
+	css := read(t, "web/style.css")
+	box := regexp.MustCompile(`(?m)^#dock \.dv-resize-container \{[^}]*\}`).FindString(css)
+	if strings.Contains(box, "overflow") || !strings.Contains(box, "min-width: 320px") || !strings.Contains(box, "min-height: 200px") {
+		t.Errorf("web/style.css: a floating window must not clip its resize handles, nor go under MIN_SIZE: %q", box)
+	}
+	for _, want := range []string{"dv-resize-handle-right { left: 100%", "dv-resize-handle-left { left: auto; right: 100%", "dv-resize-handle-bottom { top: 100%"} {
+		if !strings.Contains(css, want) {
+			t.Errorf("web/style.css: no %q", want)
+		}
+	}
+}
+
+// Start's list is plain buttons: the ARIA menu role promises arrow keys, which it has not.
+func TestStartListIsNotAnARIAMenu(t *testing.T) {
+	if regexp.MustCompile(`role="menu|aria-haspopup="menu`).MatchString(read(t, "web/index.html")) {
+		t.Error("web/index.html: role=menu without arrow-key handling")
+	}
+}

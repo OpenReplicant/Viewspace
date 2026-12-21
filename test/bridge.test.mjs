@@ -108,6 +108,25 @@ assert.deepEqual(calls[0].ext, { 'io.modelcontextprotocol/ui': { mimeTypes: ['te
 assert.ok(calls[0].accept.includes('text/event-stream') && calls[0].sid === undefined);
 assert.equal(calls.filter(c => c.method === 'initialize').length, 2);          // re-initialised after the 404
 assert.equal(calls.at(-1).sid, 'S2'); assert.equal(calls.at(-1).ver, '2025-06-18');
+// a failed initialize is not kept: the next request tries again
+let down = true;
+const flaky = new McpClient('/mcp/x/mcp', { fetch: (u, i) => down ? Promise.resolve(reply('no', { status: 502 })) : fake(u, i) });
+await assert.rejects(flaky.listTools(), /HTTP 502/);
+down = false;
+assert.deepEqual(await flaky.listTools(), [{ name: 't' }]);
+// a restarted server: requests in flight together share one new session
+let live = 'A', inits = 0;
+const restarting = new McpClient('/mcp/x/mcp', { fetch: async (u, i) => {
+  const m = JSON.parse(i.body);
+  if (m.method === 'initialize') { inits++; return reply(JSON.stringify({ jsonrpc: '2.0', id: m.id, result: { protocolVersion: '2025-06-18' } }), { sid: live }); }
+  if (m.method === 'notifications/initialized') return reply('', { status: 202 });
+  if (i.headers['Mcp-Session-Id'] !== live) return reply('gone', { status: 404 });
+  return reply(JSON.stringify({ jsonrpc: '2.0', id: m.id, result: {} }));
+} });
+await restarting.connect();
+live = 'B';
+await Promise.all([restarting.request('a'), restarting.request('b'), restarting.request('c')]);
+assert.equal(inits, 2);
 // the theme: the spec's 76 standard variables; only those, with plain values, reach a view in hostContext.styles
 assert.equal(STYLE_VARIABLES.length, 76);
 assert.equal(new Set(STYLE_VARIABLES).size, 76);

@@ -48,7 +48,8 @@ Caddy serves these four from `VIEWSPACE_GEN` (the committed `web/` copies are fo
   origin (`/mcp/<name>/mcp`); `about` is a line on what it is for, `viewTitles` names its views by `ui://` URI.
 - `apps.json`: `[{name, url, title?, window?, about?}]`: the web UIs, each `url` on its own origin; `window` is the
   window's name (default the title). Their origins go in `VIEWSPACE_FRAME_SRC` for the page's `frame-src`.
-- `servers.caddy`: one `import mcp NAME HOST:PORT` per server in `servers.json`.
+- `servers.caddy`: one `import mcp NAME HOST:PORT` per server in `servers.json`. A server gets neither the browser's
+  `Authorization` nor its cookies: the desktop's password, key and session stay at Caddy.
 - `apps.caddy`: one `import app NAME PORT HOST:PORT` per web UI this Caddy serves on `127.0.0.1:PORT` (its `url` in
   `apps.json`), so that it may be framed and signed in (below); may be empty. A web UI that allows the desktop's frame
   and needs no sign-in may be listed in `apps.json` alone.
@@ -212,7 +213,8 @@ running, Settings and Developer. The desktop is Home: one card per part (server 
 what it is for, its views as buttons and, when it is not running, how to start it. A view opens as a floating window, each
 a step below the last; its title bar has the title and Minimise, Dock, Maximise (fills the work area, over the other
 windows; again to restore) and Close, and it moves by its title bar. Docked windows tile the work area under the floating
-ones, as tabs and splits that a person drags about; their header's Float button floats one again, and they minimise
+ones, as tabs and splits that a person drags about (a floating window is resized by its edges and corners, to no less than
+320x200); their header's Float button floats one again, and they minimise
 together. Settings can open new windows docked instead. Maximise places a floating group through Dockview's component
 (`dock.component.floatingGroups`, 8.6.2), as Dockview's API moves one only by dragging.
 
