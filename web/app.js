@@ -17,13 +17,14 @@ import { McpClient, APP_MIME } from './js/mcp-client.js';
 import { ViewHost } from './js/bridge.js';
 import { connectServer } from './js/server.js';
 import { viewUri, uiMeta, cleanOrigin, isObj, styleVariables } from './js/bridge-core.js';
-import { LAYOUT_KEY, MIN_SIZE, layoutProblems, placeNewView, floatBounds } from './js/layout.js';
+import { LAYOUT_KEY, MIN_SIZE, layoutProblems, placeNewView, floatBounds, firstWindows } from './js/layout.js';
 import { SETTINGS_KEY, SETTINGS, cleanSettings, resolveTheme, dockOptions } from './js/settings.js';
 
 // The words come from the composition, not from here: servers.json gives each server's title, about and viewTitles,
 // apps.json each web UI's title, window and about, config.json the desktop's title, lede, startHint (what to do when a
-// server is down) and order (the cards' order on Home; parts not named follow).
+// server is down), order (the cards' order on Home; parts not named follow) and open (the windows of a first visit).
 let ORDER = [];
+let OPEN = [];
 let START_HINT = '';
 const rank = n => { const i = ORDER.indexOf(n); return i < 0 ? ORDER.length : i; };
 
@@ -40,6 +41,7 @@ const audit = [];
 let auditCount = 0;
 
 const store = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* storage blocked */ } };
+const storedBefore = k => { try { return localStorage.getItem(k) !== null; } catch (e) { return false; } };
 const stored = k => { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } };
 const debounce = (fn, ms) => { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; };
 const darkQuery = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
@@ -438,7 +440,7 @@ function mountDock(onRestored) {
 Alpine.data('desk', () => ({
   error: '', layoutText: '', states: [], cards: [], openCount: 0, activeKey: '', devOpen: false, startOpen: false, windows: [],
   agentRoot: '', logRows: [], serverRows: [], title: 'Viewspace', lede: '',
-  setOpen: false, settingsNote: '', sessionRows: [], signedIn: false,
+  setOpen: false, hasFirst: false, settingsNote: '', sessionRows: [], signedIn: false,
   // Settings' fields (settings.js)
   appearance: settings.appearance, newWindows: settings.newWindows, gap: settings.gap,
   floating: settings.floating, dragging: settings.dragging, singleTab: settings.singleTab,
@@ -473,6 +475,7 @@ Alpine.data('desk', () => ({
   async init() {
     changed = () => this.refresh();
     applySettings();
+    const first = !storedBefore(LAYOUT_KEY);
     mountDock(() => this.syncOpen());
     window.desktop = {
       get layout() { return dock.toJSON(); },
@@ -508,6 +511,7 @@ Alpine.data('desk', () => ({
     if (typeof config.title === 'string' && config.title) { this.title = config.title; document.title = config.title; }
     if (typeof config.lede === 'string') this.lede = config.lede;
     if (typeof config.startHint === 'string') START_HINT = config.startHint;
+    if (Array.isArray(config.open)) OPEN = config.open;
     if (Array.isArray(config.order)) ORDER = config.order.filter(n => typeof n === 'string');
     for (const s of Array.isArray(list) ? list : []) {
       if (!isObj(s) || typeof s.name !== 'string' || typeof s.url !== 'string') continue;
@@ -520,6 +524,9 @@ Alpine.data('desk', () => ({
     }
     listed();
     this.refresh();
+    this.hasFirst = firstWindows(OPEN, [...apps.keys()], workArea().width).length > 0;
+    // a layout that somebody emptied is a choice too, and stays empty
+    if (first && !dock.panels.length) this.openFirst();
   },
 
   refresh() {
@@ -574,6 +581,24 @@ Alpine.data('desk', () => ({
                     // params copied out of Alpine's reactive proxy: a proxy cannot be cloned into the saved layout
                     params: { ...v.params },
                     ...placeNewView(grid, active, settings.newWindows, settings.floating, floatingGroups().length, workArea()) });
+    this.syncOpen();
+  },
+  // The windows of a first visit, side by side, in place of those that are open.
+  openFirst() {
+    if (this.startOpen) this.leaveStart();
+    dock.clear();
+    const views = this.views, panels = [];
+    for (const { app, width } of firstWindows(OPEN, [...apps.keys()], workArea().width)) {
+      const v = views.find(x => x.key === `app|${app}`), last = panels[panels.length - 1];
+      const panel = dock.addPanel({ id: v.key, component: v.component, tabComponent: 'viewTab', title: v.title, renderer: 'always', params: { ...v.params },
+                                    ...(last ? { position: { referencePanel: last.panel.id, direction: 'right' } } : {}) });
+      panels.push({ panel, width });
+    }
+    // on a first visit Dockview has not measured the workspace yet, and would share a width of its own guess
+    const el = document.getElementById('dock');
+    dock.layout(el.clientWidth, el.clientHeight, true);
+    for (const { panel, width } of panels.slice(0, -1)) panel.api.setSize({ width });
+    if (panels.length) panels[0].panel.api.setActive();
     this.syncOpen();
   },
   // A card's Try again: a server that was down is asked once more.

@@ -76,3 +76,20 @@ export function placeNewView(gridGroups, activeGroup, mode = 'floating', floatin
   const direction = mode === 'tabs' ? 'within' : mode === 'split' ? 'right' : gridGroups.length === 1 ? 'right' : 'within';
   return { position: { referenceGroup: ref, direction } };
 }
+
+// What a browser that has no layout yet opens with (config.json's `open`): `[{app, width}]`, web UIs side by side from
+// the left, each `width` a share of the whole (1 when not given). names: the web UIs there are; others are left out, and
+// so are the last ones when not all would be MIN_SIZE wide. Returns [{app, width}], width in CSS pixels.
+export function firstWindows(open, names, areaWidth) {
+  const wanted = [];
+  for (const o of Array.isArray(open) ? open : []) {
+    if (!isObj(o) || !names.includes(o.app) || wanted.some(w => w.app === o.app)) continue;
+    wanted.push({ app: o.app, share: Number(o.width) > 0 && Number.isFinite(Number(o.width)) ? Number(o.width) : 1 });
+  }
+  for (let n = wanted.length; n > 0; n--) {
+    const some = wanted.slice(0, n), all = some.reduce((sum, w) => sum + w.share, 0);
+    const sized = some.map(w => ({ app: w.app, width: Math.round(areaWidth * w.share / all) }));
+    if (n === 1 || sized.every(w => w.width >= MIN_SIZE.width)) return sized;
+  }
+  return [];
+}

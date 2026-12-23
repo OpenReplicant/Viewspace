@@ -43,7 +43,10 @@ Caddy serves these four from `VIEWSPACE_GEN` (the committed `web/` copies are fo
 - `config.json`: `sandboxOrigin` (**required for views to show**: an origin other than the page's; the spec says a web
   host must run views behind a sandbox proxy on another origin), and optionally `title` (the desktop's name, default
   Viewspace), `lede` (a line under it on Home), `agentRoot` (a folder shown on Home), `startHint` (what to do when a
-  server does not answer) and `order` (the cards' order on Home by name; others follow).
+  server does not answer) `order` (the cards' order on Home by name;
+  others follow) and `open`, the windows that a first visit opens with, side by side from the left:
+  `[{"app": "chat", "width": 1}, {"app": "notes", "width": 2}]`, web UIs by name with their shares of the width. A
+  browser that has a layout keeps it; Start's "Default layout" goes back to these.
 - `servers.json`: `[{name, url, title?, about?, viewTitles?}]`, each `url` a Streamable HTTP MCP endpoint on this
   origin (`/mcp/<name>/mcp`); `about` is a line on what it is for, `viewTitles` names its views by `ui://` URI.
 - `apps.json`: `[{name, url, title?, window?, about?}]`: the web UIs, each `url` on its own origin; `window` is the
