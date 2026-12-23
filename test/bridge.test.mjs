@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { classify, viewUri, visibleToApp, cleanCsp, buildCsp, injectCsp, allowAttribute, safeLink, fromView,
          cleanOrigin, cleanSandbox, judgeViewMessage, hostContext, styleVariables, STYLE_VARIABLES } from '../web/js/bridge-core.js';
-import { layoutProblems, placeNewView, floatBounds, MIN_SIZE, FLOAT_SIZE, CASCADE } from '../web/js/layout.js';
+import { layoutProblems, placeNewView, floatBounds, firstWindows, MIN_SIZE, FLOAT_SIZE, CASCADE } from '../web/js/layout.js';
 import { cleanSettings, resolveTheme, dockOptions, DEFAULTS } from '../web/js/settings.js';
 import { parseSse, McpClient } from '../web/js/mcp-client.js';
 import { connectServer } from '../web/js/server.js';
@@ -184,6 +184,13 @@ const small = floatBounds(7, { width: 700, height: 450 });   // a small area: no
 assert.ok(small.width >= Math.min(FLOAT_SIZE.width, 700 - 48) && small.position.left + small.width <= 700 && small.position.top + small.height <= 450);
 assert.ok(floatBounds(0, null).width >= MIN_SIZE.width);
 assert.deepEqual(placeNewView(['1'], '1', 'floating', false), { position: { referenceGroup: '1', direction: 'right' } });
+
+// a first visit's windows: side by side by their shares, those there are, and as many as have room
+const open = [{ app: 'a', width: 1 }, { app: 'gone' }, { app: 'b', width: 2 }, { app: 'a' }, null, 'b'];
+assert.deepEqual(firstWindows(open, ['a', 'b', 'c'], 1500), [{ app: 'a', width: 500 }, { app: 'b', width: 1000 }]);
+assert.deepEqual(firstWindows([{ app: 'a' }, { app: 'b', width: -1 }], ['a', 'b'], 1000), [{ app: 'a', width: 500 }, { app: 'b', width: 500 }]);
+assert.deepEqual(firstWindows(open, ['a', 'b'], 390), [{ app: 'a', width: 390 }]);
+for (const none of [undefined, null, {}, [], [{ app: 'zz' }]]) assert.deepEqual(firstWindows(none, ['a'], 1500), []);
 
 // settings: defaults, choices, ranges; what they mean for Dockview
 assert.deepEqual(cleanSettings(null), DEFAULTS);
