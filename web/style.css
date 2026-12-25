@@ -154,6 +154,7 @@ body {
   background: var(--color-background-secondary); color: var(--color-text-primary);
   -webkit-font-smoothing: antialiased;
 }
+a { color: var(--color-text-info); }
 h1, h2, h3 { margin: 0; font-weight: var(--font-weight-semibold); }
 code { font-family: var(--font-mono); font-size: 0.92em; }
 .muted { color: var(--color-text-secondary); }
@@ -279,7 +280,7 @@ a.btn { text-decoration: none; display: inline-flex; align-items: center; }
 .dev textarea {
   width: 100%; height: 180px; resize: vertical; padding: var(--s-space-2); font: 12px/1.5 var(--font-mono);
   color: var(--color-text-primary); background: var(--color-background-secondary);
-  border: var(--border-width-regular) solid var(--color-border-primary); border-radius: var(--border-radius-md);
+  border: var(--border-width-regular) solid var(--color-text-tertiary); border-radius: var(--border-radius-md);   /* an input's border must be seen (3:1) */
 }
 .dev .row { display: flex; flex-wrap: wrap; gap: var(--s-space-2); margin-top: var(--s-space-2); }
 .log { list-style: none; margin: 0; padding: 0; font: 12px/1.5 var(--font-mono); }
@@ -310,7 +311,7 @@ a.btn { text-decoration: none; display: inline-flex; align-items: center; }
   --dv-tabs-and-actions-container-height: 40px;
   --dv-icon-hover-background-color: var(--color-background-ghost);
   --dv-active-sash-color: var(--s-accent);
-  --dv-drag-over-background-color: rgba(12, 107, 102, 0.18);
+  --dv-drag-over-background-color: rgba(23, 70, 199, 0.18);
   --dv-edge-dock-indicator-color: var(--s-accent);
   --dv-floating-box-shadow: var(--shadow-lg);
   --dv-floating-border: 1px solid var(--color-border-primary);
