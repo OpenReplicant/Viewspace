@@ -254,9 +254,11 @@ function viewTab() {
   return {
     element,
     init(p) {
-      render(p.title);
-      badge.textContent = badgeOf(p.title, p.params && p.params.product);
-      subs.push(p.api.onDidTitleChange(e => render(e.title)));
+      let product = p.params && p.params.product;
+      const badged = title => { render(title); badge.textContent = badgeOf(title, product); };
+      badged(p.title);
+      subs.push(p.api.onDidTitleChange(e => badged(e.title)));
+      subs.push(p.api.onDidParametersChange(e => { product = e.product; badged(p.api.title); }));
       action.addEventListener('pointerdown', e => e.preventDefault());
       action.addEventListener('click', e => { e.preventDefault(); p.api.close(); });
       action.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); p.api.close(); } });
@@ -658,6 +660,13 @@ Alpine.data('desk', () => ({
       views: [{ key: `app|${a.name}`, component: 'web', params: { app: a.name, product: a.title }, title: a.window, product: badgeOf(a.window, a.title),
                 openLabel: `Open ${a.window} (${a.title})`, tip: `${a.window} (${a.title}): ${a.url}` }] }));
     this.cards = [...appCards, ...this.states].sort((x, y) => rank(x.name) - rank(y.name));
+    // a window put back from a saved layout has the names of then: give it today's
+    for (const v of this.views) {
+      const panel = dock && dock.getPanel(v.key);
+      if (!panel) continue;
+      if (panel.params?.product !== v.params.product) panel.api.updateParameters({ product: v.params.product });
+      if (panel.title !== v.title) panel.api.setTitle(v.title);
+    }
     this.serverRows = [...this.states.map(p => ({ name: p.name, detail: p.detail })),
                        ...[...apps.values()].map(a => ({ name: a.name, detail: `${a.url} · web UI` }))];
   },
