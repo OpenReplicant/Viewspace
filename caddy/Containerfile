@@ -1,4 +1,4 @@
-# Caddy with the two plugins Viewspace's optional parts use (README, "Caddy"): caddy-security (a sign-in page,
+# Caddy with the two plugins Viewspace's optional parts use (docs/sign-in.md): caddy-security (a sign-in page,
 # VIEWSPACE_SIGNIN=portal or sso) and caddy-webdav (files the page reads and writes, such as its settings). Stock Caddy still
 # serves everything else; without these plugins, leave VIEWSPACE_SIGNIN at off or password and VIEWSPACE_FILES off.
 #

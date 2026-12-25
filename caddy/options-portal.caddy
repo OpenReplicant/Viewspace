@@ -19,6 +19,9 @@ security {
 		crypto key sign-verify {env.VIEWSPACE_TOKEN_SECRET}
 		enable identity store users
 		cookie insecure on
+		cookie samesite lax
+		# back to the page that asked to sign in, on this host only (any port: the web UIs'); others are ignored
+		trust login redirect uri domain regex ^(127\.0\.0\.1|localhost):[0-9]+$ path prefix /
 	}
 	authorization policy viewspace {
 		# the desktop's, also for the web UIs' origins (Caddyfile, app_signin_*)
