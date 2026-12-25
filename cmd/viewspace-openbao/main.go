@@ -1,4 +1,4 @@
-// viewspace-openbao answers Viewspace's credential endpoint (README, "Where a web UI's credential comes from") from
+// viewspace-openbao answers Viewspace's credential endpoint (docs/sign-in.md) from
 // OpenBao: for user U and web UI A it reads the KV v2 secret MOUNT/viewspace/U/A and returns its field `authorization`
 // (the whole Authorization value) in X-Viewspace-Login.
 //

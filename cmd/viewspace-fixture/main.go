@@ -2,7 +2,7 @@
 //
 //	go run ./cmd/viewspace-fixture -listen 127.0.0.1:8102
 //
-// It serves Streamable HTTP at /mcp. The view (ui://fixture/echo.html, echo.html here) asks its host to call the
+// It serves Streamable HTTP at /mcp, and a plain web page at /. The view (ui://fixture/echo.html, echo.html here) asks its host to call the
 // `shout` tool and shows the result. `hello` links the view and is read-only, so the desktop can run it when the view
 // opens; `shout` is for the view only (visibility app), `model_only` for the model only, and `plain` has no view.
 //
@@ -30,6 +30,11 @@ const (
 
 //go:embed echo.html
 var viewHTML string
+
+// pageHTML is a web page of the server's own, at /: a web UI to try the desktop's other kind of window with (try.sh).
+//
+//go:embed page.html
+var pageHTML []byte
 
 type shoutIn struct {
 	Text string `json:"text" jsonschema:"the word to upper-case"`
@@ -86,6 +91,10 @@ func handler() http.Handler {
 	s := newServer()
 	mux := http.NewServeMux()
 	mux.Handle("/mcp", mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return s }, nil))
+	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Write(pageHTML)
+	})
 	return mux
 }
 

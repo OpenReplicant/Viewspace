@@ -182,7 +182,7 @@ function viewPanel() {
     if (gone) return;
     const server = servers.get(params.server);
     if (!server) return message(element, `This view belongs to "${params.server}", which this desktop does not connect to (servers.json).`, true);
-    if (!sandboxOrigin) return message(element, 'Views cannot be shown: config.json has no sandbox origin. See README.md.', true);
+    if (!sandboxOrigin) return message(element, 'Views cannot be shown: config.json has no sandbox origin. See docs/composition.md.', true);
     try { await join(server); } catch (e) {
       if (gone) return;
       // loads by itself once the server answers (Try again on its card, or this window's button on the taskbar)

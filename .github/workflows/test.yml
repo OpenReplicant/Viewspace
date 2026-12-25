@@ -1,0 +1,39 @@
+name: test
+on: [push, pull_request]
+permissions:
+  contents: read
+# No test opens a connection beyond 127.0.0.1.
+jobs:
+  go:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with: {go-version-file: go.mod}
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: {node-version: "24"}
+      - run: test -z "$(gofmt -l .)"
+      - run: go vet ./...
+      # includes the vendored files' hashes (web/vendor/README.md)
+      - run: go test ./...
+      # go test skips this one without node: run it by itself so it cannot be skipped here
+      - run: node test/bridge.test.mjs
+  caddy:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with: {go-version-file: go.mod}
+      # the two pinned Caddies, copied out of their images: stock, and with the plugins (caddy/Containerfile)
+      - run: |
+          docker build -t viewspace-caddy -f caddy/Containerfile caddy/
+          docker create --name stock docker.io/library/caddy:2.11.9-alpine
+          docker create --name plugins viewspace-caddy
+          docker cp stock:/usr/bin/caddy "$RUNNER_TEMP/caddy"
+          docker cp plugins:/usr/bin/caddy "$RUNNER_TEMP/caddy-plugins"
+      # off and password on stock Caddy (portal and sso are skipped: it lacks the plugins)
+      - run: VIEWSPACE_TEST_CADDY="$RUNNER_TEMP/caddy" go test -count=1 -v -run 'Caddy|SignIn' .
+      # every sign-in kind, and none may be skipped
+      - run: VIEWSPACE_TEST_CADDY="$RUNNER_TEMP/caddy-plugins" VIEWSPACE_TEST_PLUGINS=1 go test -count=1 -v -run 'Caddy|SignIn' .

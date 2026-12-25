@@ -99,7 +99,7 @@ export class ViewHost {
         this.postToProxy({ jsonrpc: '2.0', id, result: {
           protocolVersion: UI_PROTOCOL_VERSION,
           hostCapabilities: hostCapabilities(),
-          hostInfo: { name: 'viewspace', version: '0.2.0' },
+          hostInfo: { name: 'viewspace', version: '0.1.0' },
           hostContext: this.context() } });
         return;
       case 'initialized':

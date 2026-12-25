@@ -1,1 +1,2 @@
-# VIEWSPACE_SIGNIN=off: nothing in the global options (Caddyfile, "Signing in").
+# VIEWSPACE_SIGNIN=off: refuses other Host names before any handle of the desktop's site (Caddyfile, signin_off).
+order error before redir
