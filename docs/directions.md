@@ -1,7 +1,7 @@
 # Directions
 
-Where Viewspace could go, from a planning talk with the owner on 2026-12-15. None of it is built. Each waits for the
-present need named under it; until then the smallest thing that works wins.
+Where Viewspace could go. None of it is built. Each waits for the present need named under it; until then the
+smallest thing that works wins.
 
 What Viewspace already is: a desktop where people and agents share windows (MCP servers' views and web UIs), behind one
 sign-in that also hands each web UI its credential for the signed-in user.
@@ -24,30 +24,25 @@ Signal: wiring the composition's manager agent to the desktop.
 
 ## 2. Live shared state
 
-The owner designed a library on NATS and JetStream that keeps live, stateful variables in step. Viewspace's state (the
-layout, windows, settings, later cursors) could sync through it. If the library is defined as a schema of messages on
-a stream, the backend can be swapped: JetStream (key-value buckets with watches) for many machines, in-page messaging
-(`BroadcastChannel`) for one person on one machine. NATS accepts WebSocket connections, so the page can reach it
-directly; its auth callout could take the desktop's sign-in.
+The layout, windows and settings in step across browsers, and later people's cursors.
 
-Signal: a second browser or a second person on the same desktop. Read the library before designing this.
+Signal: a second browser or a second person on the same desktop.
 
 ## 3. The composition's own views
 
 A composition's views open as windows: its map, the options for each part, the feed of changes. A click on a part
-opens that part's own UI; a change in the feed shows in the taskbar and opens the right window. The owner started here;
-it is to be polished.
+opens that part's own UI; a change in the feed shows in the taskbar and opens the right window.
 
 ## 4. Voice
 
-The voice agent lives in the taskbar: you speak, windows open or move. Builds on 1. In the works.
+The voice agent lives in the taskbar: you speak, windows open or move. Builds on 1.
 
 ## 5. A small networked OS
 
 One file space for apps and agents, with "open with" choosing a window; several people on one desktop, with presence;
 a catalog that installs a web UI or MCP server onto the desktop and into the credential store in one step.
 
-Files: there is no Files window yet; Caddy already serves WebDAV at `/_files/` (README, "Files and settings"). JuiceFS (a POSIX file system on object storage) has a WebDAV gateway
+Files: there is no Files window yet; Caddy already serves WebDAV at `/_files/` ([sign-in.md](sign-in.md), "Files and settings"). JuiceFS (a POSIX file system on object storage) has a WebDAV gateway
 (`juicefs webdav`), so it can sit behind the same path; rsync moves files between machines. JuiceFS keeps its metadata
 in a database: SQLite for one machine, a shared one only when several machines mount the same volume.
 
@@ -56,5 +51,5 @@ Signal: files shared between two machines, or between a person and an agent's wo
 ## Already decided
 
 - Web UIs that sign in with OpenID Connect get their login from the desktop's sign-in through Dex's authproxy connector
-  when the first such web UI is added (README, "Where a web UI's credential comes from").
+  when the first such web UI is added ([sign-in.md](sign-in.md), "Where a web UI's credential comes from").
 - A phone layout waits until someone uses the desktop from a phone.
