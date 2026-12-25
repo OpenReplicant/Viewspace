@@ -48,6 +48,21 @@ in a database: SQLite for one machine, a shared one only when several machines m
 
 Signal: files shared between two machines, or between a person and an agent's workspace.
 
+## 6. Web apps in the computer's own launcher
+
+For one person's own machine: the app list, the credentials and the proxy are the core, and a native launcher entry, a
+launcher page and this desktop are three ways to open an app.
+
+- A small settings app keeps each web app's name, address and login; the login goes into the OS keyring (Secret Service:
+  KWallet, GNOME Keyring), read by a program that answers the credential endpoint, as `cmd/viewspace-openbao` does.
+- It writes a `.desktop` entry for each, which opens the app in a window or a tab of the person's own browser.
+- The person is known by their OS user. A loopback address does not say who connects, so the entry's command gets a
+  one-time link over a socket that only that user may open, and swaps it for a cookie; each app has a host name of its
+  own (`NAME.localhost`), as cookies are not kept apart by port.
+- It covers apps that take a credential in a header. One with only a login form, or a public service, is a plain link.
+
+Signal: someone wants these apps outside the desktop, on their own machine.
+
 ## Already decided
 
 - Web UIs that sign in with OpenID Connect get their login from the desktop's sign-in through Dex's authproxy connector
