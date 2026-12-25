@@ -18,7 +18,7 @@ import { McpClient, APP_MIME } from './js/mcp-client.js';
 import { ViewHost } from './js/bridge.js';
 import { connectServer } from './js/server.js';
 import { viewUri, uiMeta, cleanOrigin, isObj, styleVariables } from './js/bridge-core.js';
-import { LAYOUT_KEY, MIN_SIZE, layoutProblems, placeNewView, floatBounds, firstWindows, barItems } from './js/layout.js';
+import { LAYOUT_KEY, MIN_SIZE, layoutProblems, placeNewView, floatBounds, firstWindows, barItems, edgeSpot, edgeShare } from './js/layout.js';
 import { SETTINGS_KEY, SETTINGS, cleanSettings, resolveTheme, dockOptions } from './js/settings.js';
 
 // The words come from the composition, not from here: servers.json gives each server's title, about and viewTitles,
@@ -349,11 +349,65 @@ function toggleMaximise(g) {
 // Dock a floating window among the docked ones, under the floating windows (a window of several views can also be
 // dragged by its tab strip to an edge; a window of one has no tab strip, so its title bar has this button).
 function dockGroup(g) {
-  minimised.delete(g.id); beforeMax.delete(g.id);
+  minimised.delete(g.id); beforeMax.delete(g.id); dockedHidden = false;
   const grid = dock.groups.find(x => x !== g && x.api.location.type === 'grid');
   g.api.moveTo(grid ? { group: grid, position: 'center' } : {});
 }
-function floatGroup(g) { dock.addFloatingGroup(g, floatBounds(floatingGroups().length, workArea())); }
+// Float the window whose tab is in front; the group's other tabs stay.
+function floatFront(g) { dock.addFloatingGroup(g.panels.length > 1 && g.activePanel ? g.activePanel : g, floatBounds(floatingGroups().length, workArea())); }
+// A floating window dragged by its title bar to an edge is tiled there, and on the bar becomes a tab, as desktops do.
+// Where it would go: {spot, group?, size?, box}, box being what the preview shows, or null. An edge with no room for one
+// more tile takes it as a tab of the window there.
+function tileAt(x, y) {
+  const a = workArea(), spot = edgeSpot(x, y, a);
+  if (!spot) return null;
+  const el = document.getElementById('dock').getBoundingClientRect(), all = { left: 0, top: a.top, width: a.width, height: a.height };
+  const tiles = dock.groups.filter(isGrid).map(group => { const r = group.element.getBoundingClientRect(); return { group, left: r.left - el.left, top: r.top - el.top, width: r.width, height: r.height }; });
+  if (!tiles.length) return { spot, box: all };
+  const across = spot !== 'bottom', { grid } = dock.toJSON();
+  if (spot !== 'bar') {
+    const along = (grid.orientation === 'HORIZONTAL') === across;   // the tiles are in a row on that side already
+    const total = across ? el.width : el.height;
+    const size = edgeShare(along ? grid.root.data.length : 1, total, across ? MIN_SIZE.width : MIN_SIZE.height);
+    if (size) return { spot, size, box: spot === 'bottom' ? { ...all, top: el.height - size, height: size } : { ...all, left: spot === 'left' ? 0 : a.width - size, width: size } };
+  }
+  const px = Math.min(Math.max(x, 1), a.width - 1), py = Math.min(Math.max(y, 1), el.height - 1);
+  const t = tiles.find(t => px >= t.left && px < t.left + t.width && py >= t.top && py < t.top + t.height) || tiles[0];
+  const top = Math.max(t.top, a.top);
+  return { spot, group: t.group, box: { left: t.left, top, width: t.width, height: t.top + t.height - top } };
+}
+function tile(g, to) {
+  minimised.delete(g.id); beforeMax.delete(g.id); dockedHidden = false;
+  if (to.group) { g.api.moveTo({ group: to.group, position: 'center' }); return; }
+  const panel = g.activePanel;
+  g.api.moveTo(to.size ? { position: to.spot } : {});
+  if (to.size && panel) panel.group.api.setSize(to.spot === 'bottom' ? { height: to.size } : { width: to.size });
+}
+// While a floating window is dragged: the preview of its tile, and on the drop the tile.
+function watchDrags(el) {
+  const preview = Object.assign(document.createElement('div'), { className: 'tile-preview', hidden: true });
+  el.append(preview);
+  let to = null;
+  const show = next => {
+    to = next; preview.hidden = !to;
+    if (to) for (const [k, v] of Object.entries(to.box)) preview.style[k] = `${v}px`;
+  };
+  const move = e => { const r = el.getBoundingClientRect(); show(tileAt(e.clientX - r.left, e.clientY - r.top)); };
+  const cancel = () => show(null);
+  const watch = on => {
+    const f = on ? 'addEventListener' : 'removeEventListener';
+    window[f]('pointermove', move); window[f]('pointercancel', cancel, true);
+  };
+  // events of Dockview's component (8.6.2), which its API does not pass on
+  dock.component.onDidStartFloatingGroupDrag(() => { if (settings.dragging) watch(true); });
+  dock.component.onDidEndFloatingGroupDrag(g => {
+    watch(false);
+    const at = to;
+    show(null);
+    if (at) tile(g, at);
+  });
+  dock.onWillDragGroup(() => { watch(false); cancel(); });   // shift-drag: Dockview's own drop targets take over
+}
 function closeGroup(g) { minimised.delete(g.id); for (const p of [...g.panels]) p.api.close(); }
 // The bar and the docked windows' tabs are one row: the tab strips along the top make room at their ends for what the bar
 // has there (Start on the left; on the right the buttons of windows without a tab, the composition's items, Settings).
@@ -433,7 +487,7 @@ function dockedActions() {
   return {
     element,
     init(params) {
-      element.append(winButton('float', 'Float', () => { if (params.group.api.location.type === 'grid') floatGroup(params.group); }));
+      element.append(winButton('float', 'Float', () => { if (params.group.api.location.type === 'grid') floatFront(params.group); }));
     },
     dispose() {},
   };
@@ -464,6 +518,7 @@ function mountDock(onRestored) {
   const dragging = on => el.classList.toggle('dragging', on);
   dock.onWillDragPanel(() => dragging(true)); dock.onWillDragGroup(() => dragging(true));
   for (const ev of ['dragend', 'drop', 'pointerup']) document.addEventListener(ev, () => dragging(false), true);
+  watchDrags(el);
   barWatch = new ResizeObserver(fitBar);
   for (const id of ['dock', 'bar-left', 'tasks', 'bar-right']) barWatch.observe(document.getElementById(id));
   const save = debounce(() => { if (!restoring) store(LAYOUT_KEY, dock.panels.length ? dock.toJSON() : null); }, 300);

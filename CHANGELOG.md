@@ -7,6 +7,8 @@ the composition's files or the `VIEWSPACE_*` variables; this file says which.
 
 - One bar on top in place of the taskbar at the bottom: Start, the docked windows' tabs and Settings share a row. A new
   window opens as a tab (it floated before; Settings has both), Developer and Sign out are in Start.
+- A floating window dragged to an edge is tiled there, and on the bar becomes a tab, with a preview. Float takes the tab
+  in front, not the whole group.
 - `config.json` may have `bar`: small pages of the composition's own in the bar. Optional, nothing to change.
 
 ## 0.1.0

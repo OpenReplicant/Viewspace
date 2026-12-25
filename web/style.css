@@ -92,6 +92,7 @@
   --s-space-6: 32px;
   --s-space-7: 48px;
   --s-bar: 40px;
+  --s-tile-preview: rgba(23, 70, 199, 0.18);
   --s-desktop: #dbe2ef;          /* the desktop under the windows */
   --s-titlebar: #eff2f9;         /* a window's title bar; the window in front has --color-background-primary */
 }
@@ -316,7 +317,7 @@ a.btn { text-decoration: none; display: inline-flex; align-items: center; }
   --dv-tabs-and-actions-container-height: var(--s-bar);
   --dv-icon-hover-background-color: var(--color-background-ghost);
   --dv-active-sash-color: var(--s-accent);
-  --dv-drag-over-background-color: rgba(23, 70, 199, 0.18);
+  --dv-drag-over-background-color: var(--s-tile-preview);
   --dv-edge-dock-indicator-color: var(--s-accent);
   --dv-floating-box-shadow: var(--shadow-lg);
   --dv-floating-border: 1px solid var(--color-border-primary);
@@ -387,6 +388,11 @@ iframe.view-frame { display: block; width: 100%; height: 100%; border: 0; backgr
   display: flex; align-items: center; gap: var(--s-space-2); padding: 0 var(--s-space-1) 0 var(--s-space-3);
   cursor: default; user-select: none; border-radius: calc(var(--border-radius-lg) - 1px) calc(var(--border-radius-lg) - 1px) 0 0;
 }
+.tile-preview {   /* where the window being dragged would be tiled: over the docked windows, under the floating ones */
+  position: absolute; z-index: 998; pointer-events: none; border-radius: var(--border-radius-md);
+  background: var(--s-tile-preview); border: 2px solid var(--s-accent);
+}
+.tile-preview[hidden] { display: none; }
 #dock .win-active > .dv-floating-titlebar { background: var(--color-background-primary); }
 .win-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--font-text-sm-size); font-weight: var(--font-weight-semibold); color: var(--color-text-secondary); }
 .win-active .win-title { color: var(--color-text-primary); }

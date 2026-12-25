@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { classify, viewUri, visibleToApp, cleanCsp, buildCsp, injectCsp, allowAttribute, safeLink, fromView,
          cleanOrigin, cleanSandbox, judgeViewMessage, hostContext, styleVariables, STYLE_VARIABLES } from '../web/js/bridge-core.js';
-import { layoutProblems, placeNewView, floatBounds, firstWindows, barItems, MIN_SIZE, FLOAT_SIZE, CASCADE } from '../web/js/layout.js';
+import { layoutProblems, placeNewView, floatBounds, firstWindows, barItems, edgeSpot, edgeShare, MIN_SIZE, FLOAT_SIZE, CASCADE } from '../web/js/layout.js';
 import { cleanSettings, resolveTheme, dockOptions, DEFAULTS } from '../web/js/settings.js';
 import { parseSse, McpClient } from '../web/js/mcp-client.js';
 import { connectServer } from '../web/js/server.js';
@@ -187,6 +187,13 @@ assert.deepEqual(placeNewView(['1'], '1', 'floating', false), { position: { refe
 
 assert.equal(floatBounds(0, { ...area, top: 40 }).position.top, floatBounds(0, area).position.top + 40);   // below the bar
 assert.equal(DEFAULTS.newWindows, 'tabs');   // a new window is a tab in the bar
+
+// a floating window dragged to an edge: a tile there, a tab on the bar, and nothing elsewhere
+const work = { width: 1400, height: 760, top: 40 };
+for (const [x, y, spot] of [[700, 10, 'bar'], [2, 10, 'bar'], [-5, 300, 'left'], [1399, 300, 'right'], [700, 799, 'bottom'], [700, 300, null], [30, 60, null]]) assert.equal(edgeSpot(x, y, work), spot);
+assert.equal(edgeShare(1, 1400, 320), 700);
+assert.equal(edgeShare(2, 1500, 320), 500);
+assert.equal(edgeShare(2, 900, 320), 0);   // no room for one more
 
 // what a composition puts in the bar: named http(s) pages, each name once, their width within bounds
 assert.deepEqual(barItems([{ name: 'clock', url: 'http://127.0.0.1:1/', width: 9999 }, { name: 'clock', url: 'http://127.0.0.1:2/' }, { name: 'x', url: 'javascript:1' },

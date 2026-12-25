@@ -63,6 +63,21 @@ export function floatBounds(n, area) {
   return { position: { left, top: top + (Number(area && area.top) || 0) }, width, height };
 }
 
+// Where a floating window dragged to (x, y) would be tiled: 'bar' (a tab there), 'left', 'right' or 'bottom' within EDGE
+// of that edge, or null (it stays where it is dropped). x and y are in CSS pixels from the dock's top left, which is the
+// bar's too; area: the work area (its `top` is the bar's height).
+export const EDGE = 16;
+export function edgeSpot(x, y, area) {
+  if (y < area.top) return 'bar';
+  if (x < EDGE) return 'left';
+  if (x >= area.width - EDGE) return 'right';
+  return y >= area.top + area.height - EDGE ? 'bottom' : null;
+}
+
+// A new tile's size at an edge where `n` tiles share `total` already: an equal part (Dockview then shares the row out
+// equally); 0 when that is smaller than `min`.
+export const edgeShare = (n, total, min) => (total / (n + 1) >= min ? Math.round(total / (n + 1)) : 0);
+
 // Where a newly opened view goes, by the newWindows setting (settings.js; 'tabs' unless a person chose otherwise). 'floating': a window of its
 // own over the others (floatBounds; floatingCount: how many float now, area: the work area), or split-then-tabs where
 // floating is off; 'split-then-tabs': the first view fills the workspace, the second splits beside it, later ones open

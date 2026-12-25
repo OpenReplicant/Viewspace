@@ -340,3 +340,12 @@ func TestDockviewHasOurMinimum(t *testing.T) {
 		}
 	}
 }
+
+// Dropping a floating window at an edge tiles it: app.js listens to events that Dockview's API does not have.
+func TestDockviewSaysWhenAWindowIsDragged(t *testing.T) {
+	for _, event := range []string{"this.onDidStartFloatingGroupDrag=", "this.onDidEndFloatingGroupDrag="} {
+		if !strings.Contains(read(t, "web/vendor/dockview-core-8.6.2.esm.min.js"), event) {
+			t.Errorf("the vendored Dockview has no %q: find its drag events again", event)
+		}
+	}
+}

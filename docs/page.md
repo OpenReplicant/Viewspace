@@ -52,9 +52,11 @@ top for what the bar has there. A group below another has its own strip, as befo
 The desktop is Home: one card per part (server or web UI) with its status, a line on what it is for, its views as
 buttons and, when it is not running, how to start it. A view opens as a tab in the active group; docked windows tile the
 work area as tabs and splits that a person drags about, and minimise together (Show the desktop). A tab strip's Float
-button makes a floating window, over the docked ones and below the bar; its title bar has the title and Minimise, Dock,
+button makes a floating window of the tab in front, over the docked ones and below the bar; its title bar has the title and Minimise, Dock,
 Maximise (fills the work area; again to restore) and Close, it moves by its title bar and is resized by its edges and
-corners, to no less than 320x200. Settings can open new windows floating, or beside the others. Maximise places a
+corners, to no less than 320x200. Dropped at the left, right or bottom edge it is tiled there, an equal part of the row
+(all of it when nothing is docked; a tab when there is no room), and dropped on the bar it becomes a tab; a preview
+shows which (`tileAt`, `edgeSpot`). Settings can open new windows floating, or beside the others. Maximise places a
 floating group through Dockview's component (`dock.component.floatingGroups`, 8.6.2), as Dockview's API moves one only
 by dragging.
 
