@@ -3,6 +3,15 @@
 A release is a tag (`vX.Y.Z`). A composition pins the commit the tag names. Before 1.0, a new minor version may change
 the composition's files or the `VIEWSPACE_*` variables; this file says which.
 
+## Unreleased
+
+- One bar on top in place of the taskbar at the bottom: Start, the docked windows' tabs and Settings share a row. A new
+  window opens as a tab (it floated before; Settings has both), Developer and Sign out are in Start.
+- A floating window dragged to an edge is tiled there, and on the bar becomes a tab, with a preview. Float takes the tab
+  in front, not the whole group.
+- A window from a saved layout takes the title that the composition gives it now.
+- `config.json` may have `bar`: small pages of the composition's own in the bar. Optional, nothing to change.
+
 ## 0.1.0
 
 The first release.

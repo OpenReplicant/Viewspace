@@ -31,11 +31,11 @@ Signal: a second browser or a second person on the same desktop.
 ## 3. The composition's own views
 
 A composition's views open as windows: its map, the options for each part, the feed of changes. A click on a part
-opens that part's own UI; a change in the feed shows in the taskbar and opens the right window.
+opens that part's own UI; a change in the feed shows in the bar and opens the right window.
 
 ## 4. Voice
 
-The voice agent lives in the taskbar: you speak, windows open or move. Builds on 1.
+The voice agent lives in the bar: you speak, windows open or move. Builds on 1.
 
 ## 5. A small networked OS
 

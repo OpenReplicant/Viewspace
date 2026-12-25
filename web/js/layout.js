@@ -50,7 +50,7 @@ export function layoutProblems(json) {
 // Where a floating window goes: the nth (0 first) a step below and right of the one before, cascading as on a desktop,
 // at 60% of the work area's width and 70% of its height (no smaller than FLOAT_SIZE when the area allows), kept
 // inside the area; every eighth starts again at the top left. area: {width, height} of the work area, in CSS pixels.
-// Returns Dockview's floating options ({position: {left, top}, width, height}).
+// area.top (0 when not given): where the area starts, below the bar. Returns Dockview's floating options ({position: {left, top}, width, height}).
 export const FLOAT_SIZE = { width: 640, height: 420 };
 export const CASCADE = { step: 32, every: 8, left: 24, top: 16 };
 export function floatBounds(n, area) {
@@ -60,16 +60,31 @@ export function floatBounds(n, area) {
   const k = ((n % CASCADE.every) + CASCADE.every) % CASCADE.every;
   const left = Math.max(0, Math.min(CASCADE.left + k * CASCADE.step, aw - width));
   const top = Math.max(0, Math.min(CASCADE.top + k * CASCADE.step, ah - height));
-  return { position: { left, top }, width, height };
+  return { position: { left, top: top + (Number(area && area.top) || 0) }, width, height };
 }
 
-// Where a newly opened view goes, by the newWindows setting (settings.js). 'floating' (the default): a window of its
+// Where a floating window dragged to (x, y) would be tiled: 'bar' (a tab there), 'left', 'right' or 'bottom' within EDGE
+// of that edge, or null (it stays where it is dropped). x and y are in CSS pixels from the dock's top left, which is the
+// bar's too; area: the work area (its `top` is the bar's height).
+export const EDGE = 16;
+export function edgeSpot(x, y, area) {
+  if (y < area.top) return 'bar';
+  if (x < EDGE) return 'left';
+  if (x >= area.width - EDGE) return 'right';
+  return y >= area.top + area.height - EDGE ? 'bottom' : null;
+}
+
+// A new tile's size at an edge where `n` tiles share `total` already: an equal part (Dockview then shares the row out
+// equally); 0 when that is smaller than `min`.
+export const edgeShare = (n, total, min) => (total / (n + 1) >= min ? Math.round(total / (n + 1)) : 0);
+
+// Where a newly opened view goes, by the newWindows setting (settings.js; 'tabs' unless a person chose otherwise). 'floating': a window of its
 // own over the others (floatBounds; floatingCount: how many float now, area: the work area), or split-then-tabs where
 // floating is off; 'split-then-tabs': the first view fills the workspace, the second splits beside it, later ones open
 // as tabs in the active group; 'tabs': always a tab; 'split': always beside. gridGroups: the ids of the groups docked
 // in the grid (not floating), activeGroup: the active one's id or null. Returns Dockview addPanel options ({position}
 // or {floating}); {} lets it fill the workspace.
-export function placeNewView(gridGroups, activeGroup, mode = 'floating', floatingAllowed = true, floatingCount = 0, area = null) {
+export function placeNewView(gridGroups, activeGroup, mode = 'tabs', floatingAllowed = true, floatingCount = 0, area = null) {
   if (mode === 'floating' && floatingAllowed) return { floating: floatBounds(floatingCount, area) };
   if (!gridGroups.length) return {};
   const ref = gridGroups.includes(activeGroup) ? activeGroup : gridGroups[gridGroups.length - 1];
@@ -92,4 +107,20 @@ export function firstWindows(open, names, areaWidth) {
     if (n === 1 || sized.every(w => w.width >= MIN_SIZE.width)) return sized;
   }
   return [];
+}
+
+// What a composition puts in the bar (config.json's `bar`): `[{name, url, title?, width?}]`, small pages in frames.
+// Entries without a name or an absolute http(s) url are left out, and so is a name's second; `width` in CSS pixels,
+// 24 to 480 (120 when not given).
+export function barItems(list) {
+  const out = [];
+  for (const b of Array.isArray(list) ? list : []) {
+    if (!isObj(b) || typeof b.name !== 'string' || !b.name || out.some(x => x.name === b.name)) continue;
+    let url;
+    try { url = new URL(b.url); } catch (e) { continue; }
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') continue;
+    const width = Number(b.width) > 0 ? Math.min(480, Math.max(24, Math.round(Number(b.width)))) : 120;
+    out.push({ name: b.name, title: typeof b.title === 'string' && b.title ? b.title : b.name, url: url.href, width });
+  }
+  return out;
 }

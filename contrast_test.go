@@ -1,7 +1,7 @@
 package viewspace
 
 // The palette's contrast (WCAG 2.2, AA) for the pairs web/style.css puts together, in both themes: 4.5:1 for text,
-// 3:1 for the marks that carry meaning (focus rings, status dots, the taskbar's marks, an input's border).
+// 3:1 for the marks that carry meaning (focus rings, status dots, the bar's marks, an input's border).
 
 import (
 	"math"

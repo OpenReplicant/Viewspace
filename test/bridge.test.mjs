@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { classify, viewUri, visibleToApp, cleanCsp, buildCsp, injectCsp, allowAttribute, safeLink, fromView,
          cleanOrigin, cleanSandbox, judgeViewMessage, hostContext, styleVariables, STYLE_VARIABLES } from '../web/js/bridge-core.js';
-import { layoutProblems, placeNewView, floatBounds, firstWindows, MIN_SIZE, FLOAT_SIZE, CASCADE } from '../web/js/layout.js';
+import { layoutProblems, placeNewView, floatBounds, firstWindows, barItems, edgeSpot, edgeShare, MIN_SIZE, FLOAT_SIZE, CASCADE } from '../web/js/layout.js';
 import { cleanSettings, resolveTheme, dockOptions, DEFAULTS } from '../web/js/settings.js';
 import { parseSse, McpClient } from '../web/js/mcp-client.js';
 import { connectServer } from '../web/js/server.js';
@@ -175,15 +175,31 @@ assert.deepEqual(placeNewView(['1', '2'], '1', 'split-then-tabs'), { position: {
 assert.deepEqual(placeNewView(['1', '2'], null, 'split-then-tabs'), { position: { referenceGroup: '2', direction: 'within' } });
 assert.deepEqual(placeNewView(['1'], '1', 'tabs'), { position: { referenceGroup: '1', direction: 'within' } });
 assert.deepEqual(placeNewView(['1', '2'], '1', 'split'), { position: { referenceGroup: '1', direction: 'right' } });
-// floating, the default: cascading windows, kept inside the work area
+// floating: cascading windows, kept inside the work area
 const area = { width: 1500, height: 800 };
-assert.deepEqual(placeNewView([], null, undefined, true, 0, area), { floating: { position: { left: 24, top: 16 }, width: 900, height: 560 } });
+assert.deepEqual(placeNewView([], null, 'floating', true, 0, area), { floating: { position: { left: 24, top: 16 }, width: 900, height: 560 } });
 assert.deepEqual(placeNewView(['1'], '1', 'floating', true, 2, area).floating.position, { left: 24 + 2 * CASCADE.step, top: 16 + 2 * CASCADE.step });
 assert.deepEqual(floatBounds(CASCADE.every, area).position, floatBounds(0, area).position);   // starts again at the top left
 const small = floatBounds(7, { width: 700, height: 450 });   // a small area: no smaller than FLOAT_SIZE allows, inside the area
 assert.ok(small.width >= Math.min(FLOAT_SIZE.width, 700 - 48) && small.position.left + small.width <= 700 && small.position.top + small.height <= 450);
 assert.ok(floatBounds(0, null).width >= MIN_SIZE.width);
 assert.deepEqual(placeNewView(['1'], '1', 'floating', false), { position: { referenceGroup: '1', direction: 'right' } });
+
+assert.equal(floatBounds(0, { ...area, top: 40 }).position.top, floatBounds(0, area).position.top + 40);   // below the bar
+assert.equal(DEFAULTS.newWindows, 'tabs');   // a new window is a tab in the bar
+
+// a floating window dragged to an edge: a tile there, a tab on the bar, and nothing elsewhere
+const work = { width: 1400, height: 760, top: 40 };
+for (const [x, y, spot] of [[700, 10, 'bar'], [2, 10, 'bar'], [-5, 300, 'left'], [1399, 300, 'right'], [700, 799, 'bottom'], [700, 300, null], [30, 60, null]]) assert.equal(edgeSpot(x, y, work), spot);
+assert.equal(edgeShare(1, 1400, 320), 700);
+assert.equal(edgeShare(2, 1500, 320), 500);
+assert.equal(edgeShare(2, 900, 320), 0);   // no room for one more
+
+// what a composition puts in the bar: named http(s) pages, each name once, their width within bounds
+assert.deepEqual(barItems([{ name: 'clock', url: 'http://127.0.0.1:1/', width: 9999 }, { name: 'clock', url: 'http://127.0.0.1:2/' }, { name: 'x', url: 'javascript:1' },
+                           { name: 'y', url: '/here' }, { url: 'http://127.0.0.1/' }, null, { name: 'mic', title: 'Microphone', url: 'https://a.test/m' }]),
+                 [{ name: 'clock', title: 'clock', url: 'http://127.0.0.1:1/', width: 480 }, { name: 'mic', title: 'Microphone', url: 'https://a.test/m', width: 120 }]);
+for (const none of [undefined, null, {}, 'x']) assert.deepEqual(barItems(none), []);
 
 // a first visit's windows: side by side by their shares, those there are, and as many as have room
 const open = [{ app: 'a', width: 1 }, { app: 'gone' }, { app: 'b', width: 2 }, { app: 'a' }, null, 'b'];
