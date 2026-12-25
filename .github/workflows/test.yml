@@ -28,7 +28,7 @@ jobs:
         with: {go-version-file: go.mod}
       # the two pinned Caddies, copied out of their images: stock, and with the plugins (caddy/Containerfile)
       - run: |
-          docker build -t viewspace-caddy caddy/
+          docker build -t viewspace-caddy -f caddy/Containerfile caddy/
           docker create --name stock docker.io/library/caddy:2.11.9-alpine
           docker create --name plugins viewspace-caddy
           docker cp stock:/usr/bin/caddy "$RUNNER_TEMP/caddy"
