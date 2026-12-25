@@ -115,7 +115,7 @@ must exist: under `password`, `portal` and `sso` each user's own (`files/NAME/`,
 keeps its settings there, in `settings.json`; with files off, in the browser (`localStorage`). `/_session` says which
 sign-in, who, and whether files are on.
 
-Settings (the taskbar's Settings; `web/js/settings.js`): appearance (as the system, light, dark), the space between
+Settings (at the right of the bar; `web/js/settings.js`): appearance (as the system, light, dark), the space between
 windows, where a new window opens (floating, each a step below the last; or docked: beside the first then as tabs, as a
 tab, beside), and whether windows may
 float, be dragged, and fill the tab bar when alone. The drawer also shows what the server's environment set.

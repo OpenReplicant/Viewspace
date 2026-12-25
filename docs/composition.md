@@ -11,7 +11,11 @@ Caddy serves these from `VIEWSPACE_GEN` (the committed `web/config.json` and `we
   server does not answer) `order` (the cards' order on Home by name;
   others follow) and `open`, the windows that a first visit opens with, side by side from the left:
   `[{"app": "chat", "width": 1}, {"app": "notes", "width": 2}]`, web UIs by name with their shares of the width. A
-  browser that has a layout keeps it; Start's "Default layout" goes back to these.
+  browser that has a layout keeps it; Start's "Default layout" goes back to these. And `bar`, what this desktop has in
+  its bar besides its own: `[{"name": "clock", "title": "Clock", "url": "http://127.0.0.1:8300/", "width": 90}]`, small
+  pages of any program, each in a frame 34 px high between the tabs and Settings, sandboxed as a web UI's window is
+  (`width` 24 to 480, default 120; their origins go in `VIEWSPACE_FRAME_SRC` too). A frame cannot draw outside itself,
+  so a menu does not fit; a page that sets `color-scheme: light dark` keeps the bar's background where both are dark.
 - `servers.json`: `[{name, url, title?, about?, viewTitles?}]`, each `url` a Streamable HTTP MCP endpoint on this
   origin (`/mcp/<name>/mcp`); `about` is a line on what it is for, `viewTitles` names its views by `ui://` URI.
 - `apps.json`: `[{name, url, title?, window?, about?}]`: the web UIs, each `url` on its own origin; `window` is the

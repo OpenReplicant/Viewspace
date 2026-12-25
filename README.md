@@ -10,7 +10,7 @@ It is for anybody who runs several such programs on a machine of their own and w
 sign-in that can also hand each web UI its credential. Viewspace names no product: the project that runs it says what
 its servers and web UIs are.
 
-![A web UI and an MCP server's view, side by side, with the taskbar below](docs/desktop.png)
+![A web UI and an MCP server's view, side by side, their tabs in the bar on top](docs/desktop.png)
 
 [Substrate](https://github.com/OpenReplicant/Substrate) runs it as the desktop of a whole system; it also works alone.
 
@@ -23,7 +23,7 @@ git clone https://github.com/OpenReplicant/Viewspace && cd Viewspace
 
 It needs [Go](https://go.dev/dl/) (1.21 or later fetches the version `go.mod` names), and either `caddy` on PATH or
 Podman or Docker (it then runs `docker.io/library/caddy:2.11.9-alpine`). It starts a test MCP server and Caddy, and
-opens the desktop with that server's web page in a window; its view is **Fixture echo** in Start, at the bottom left.
+opens the desktop with that server's web page in a window; its view is **Fixture echo** in Start, at the top left.
 Sign-in is off. Ctrl-C stops it. Tried on Linux with Podman and with a `caddy` binary; not with Docker, macOS or Windows.
 
 [`try.sh`](try.sh) is also the shortest example of running the desktop.
@@ -35,7 +35,7 @@ Caddy (the [`Caddyfile`](Caddyfile); its variables are listed at the top) serves
 
 | File | Says |
 |---|---|
-| `config.json` | the sandbox origin (required), the title, the windows a first visit opens with |
+| `config.json` | the sandbox origin (required), the title, the windows a first visit opens with, small pages of yours in the bar |
 | `servers.json`, `servers.caddy` | the MCP servers, and where Caddy reaches them |
 | `apps.json`, `apps.caddy` | the web UIs, and those this Caddy serves and signs in |
 

@@ -42,16 +42,21 @@ marked `readOnlyHint`, and it needs no arguments; otherwise the view gets an emp
 
 ## The page
 
-A desktop with a taskbar along the bottom: Start (the views to open, and Show the desktop), a button per open window
-with its part as a badge (a click brings it to the front, or minimises it when it is in front), how many servers are
-running, Settings and Developer. The desktop is Home: one card per part (server or web UI) with its status, a line on
-what it is for, its views as buttons and, when it is not running, how to start it. A view opens as a floating window, each
-a step below the last; its title bar has the title and Minimise, Dock, Maximise (fills the work area, over the other
-windows; again to restore) and Close, and it moves by its title bar. Docked windows tile the work area under the floating
-ones, as tabs and splits that a person drags about (a floating window is resized by its edges and corners, to no less than
-320x200); their header's Float button floats one again, and they minimise
-together. Settings can open new windows docked instead. Maximise places a floating group through Dockview's component
-(`dock.component.floatingGroups`, 8.6.2), as Dockview's API moves one only by dragging.
+A desktop with one bar on top. The docked windows' tabs are in it, so the windows have the whole height below: Start at
+its left (the views to open, Show the desktop, Default layout, Developer), then the tabs, then a button for each window
+that has no tab there (a floating one: a click brings it to the front, or minimises it when it is in front; a minimised
+one), the composition's own items (`config.json`'s `bar`), how many servers are running, and Settings. The bar is not a
+second row: Dockview draws a tab strip on each group, and `fitBar` (`app.js`) leaves room at the ends of those along the
+top for what the bar has there. A group below another has its own strip, as before.
+
+The desktop is Home: one card per part (server or web UI) with its status, a line on what it is for, its views as
+buttons and, when it is not running, how to start it. A view opens as a tab in the active group; docked windows tile the
+work area as tabs and splits that a person drags about, and minimise together (Show the desktop). A tab strip's Float
+button makes a floating window, over the docked ones and below the bar; its title bar has the title and Minimise, Dock,
+Maximise (fills the work area; again to restore) and Close, it moves by its title bar and is resized by its edges and
+corners, to no less than 320x200. Settings can open new windows floating, or beside the others. Maximise places a
+floating group through Dockview's component (`dock.component.floatingGroups`, 8.6.2), as Dockview's API moves one only
+by dragging.
 
 ## The layout
 

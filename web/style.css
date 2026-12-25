@@ -91,7 +91,7 @@
   --s-space-5: 24px;
   --s-space-6: 32px;
   --s-space-7: 48px;
-  --s-taskbar: 44px;
+  --s-bar: 40px;
   --s-desktop: #dbe2ef;          /* the desktop under the windows */
   --s-titlebar: #eff2f9;         /* a window's title bar; the window in front has --color-background-primary */
 }
@@ -175,22 +175,27 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .btn.danger { color: var(--color-text-danger); }
 :focus-visible { outline: 2px solid var(--color-ring-primary); outline-offset: 2px; }
 
-/* the taskbar, at the bottom: Start, the open windows, then the desktop's state and drawers */
-.taskbar {
-  flex: none; order: 2; height: var(--s-taskbar); display: flex; align-items: center; gap: var(--s-space-2);
-  padding: 0 var(--s-space-2); background: var(--color-background-primary);
-  border-top: var(--border-width-regular) solid var(--color-border-secondary); position: relative; z-index: 1100;
-}
-.start-wrap { position: relative; flex: none; }
+/* the bar, on top, in the row of the docked windows' tabs: Start, (the tabs,) windows without a tab, the composition's
+   items, the servers' state and Settings. Only its parts take clicks; between them the tabs do. */
+.bar, .bar-back { position: absolute; left: 0; right: 0; top: 0; height: var(--s-bar); }
+.bar-back { z-index: 0; background: var(--color-background-secondary); border-bottom: var(--border-width-regular) solid var(--color-border-secondary); }
+.bar { z-index: 1100; display: flex; align-items: center; pointer-events: none; }
+.bar-part { pointer-events: auto; }
+.bar-right { flex: none; display: flex; align-items: center; gap: var(--s-space-2); padding: 0 var(--s-space-1) 0 var(--s-space-2); }
+.bar-items { display: flex; align-items: center; gap: var(--s-space-1); }
+.bar-items:empty { display: none; }
+.bar-item { height: calc(var(--s-bar) - 6px); border: 0; background: transparent; }
+.btn.icon { padding: 0 var(--s-space-2); }
+.start-wrap { position: relative; flex: none; margin-right: auto; padding: 0 var(--s-space-1); }
 .start {
-  display: inline-flex; align-items: center; gap: var(--s-space-2); height: 34px; padding: 0 var(--s-space-3);
+  display: inline-flex; align-items: center; gap: var(--s-space-2); height: 32px; padding: 0 var(--s-space-2);
   border: 0; border-radius: var(--border-radius-md); background: transparent;
   font-weight: var(--font-weight-semibold); white-space: nowrap;
 }
 .start:hover, .start[aria-expanded="true"] { background: var(--color-background-tertiary); }
 .start .mark { width: 18px; height: 18px; border-radius: 5px; background: var(--s-accent); box-shadow: inset 0 -6px 0 rgba(0, 0, 0, 0.18); }
 .start-menu {
-  position: absolute; left: 0; bottom: calc(100% + 6px); min-width: 280px; max-height: 70vh; overflow: auto;
+  position: absolute; left: var(--s-space-1); top: calc(100% + 6px); min-width: 280px; max-height: 70vh; overflow: auto;
   padding: var(--s-space-2); display: flex; flex-direction: column; gap: 2px;
   background: var(--color-background-primary); border: var(--border-width-regular) solid var(--color-border-primary);
   border-radius: var(--border-radius-lg); box-shadow: var(--shadow-lg);
@@ -199,15 +204,16 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .start-menu hr { width: 100%; margin: var(--s-space-1) 0; border: 0; border-top: var(--border-width-regular) solid var(--color-border-secondary); }
 .start-item {
   display: flex; align-items: baseline; gap: var(--s-space-2); width: 100%; padding: 7px var(--s-space-3); text-align: left;
-  border: 0; border-radius: var(--border-radius-md); background: transparent;
+  border: 0; border-radius: var(--border-radius-md); background: transparent; color: inherit; text-decoration: none;
 }
 .start-item:hover, .start-item:focus-visible { background: var(--color-background-tertiary); }
 .badge { font-size: var(--font-text-xs-size); font-weight: var(--font-weight-normal); color: var(--color-text-tertiary); }
-.tasks { flex: 1; display: flex; align-items: center; gap: var(--s-space-1); min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.tasks { flex: 1; padding: 0 var(--s-space-2); display: flex; align-items: center; gap: var(--s-space-1); min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.tasks.beside { flex: 0 1 auto; max-width: 40%; }   /* the tabs come first */
 .task {
-  position: relative; flex: 0 1 200px; min-width: 96px; display: inline-flex; align-items: baseline; gap: 6px; height: 34px;
+  position: relative; flex: 0 1 200px; min-width: 96px; display: inline-flex; align-items: baseline; gap: 6px; height: 32px;
   padding: 0 var(--s-space-3); border: 0; border-radius: var(--border-radius-md); background: var(--color-background-ghost);
-  color: var(--color-text-secondary); font-weight: var(--font-weight-medium); line-height: 34px; white-space: nowrap; overflow: hidden;
+  color: var(--color-text-secondary); font-weight: var(--font-weight-medium); line-height: 32px; white-space: nowrap; overflow: hidden;
 }
 .task-title { overflow: hidden; text-overflow: ellipsis; }
 .task:hover { background: var(--color-background-tertiary); color: var(--color-text-primary); }
@@ -220,7 +226,6 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .task.minimised { color: var(--color-text-tertiary); }
 .task.minimised::after { background: transparent; }
 .task:focus-visible { outline-offset: -2px; }
-.tasks-none { font-size: var(--font-text-sm-size); color: var(--color-text-tertiary); padding: 0 var(--s-space-2); }
 .health { display: inline-flex; align-items: center; gap: 6px; font-size: var(--font-text-sm-size); color: var(--color-text-secondary); white-space: nowrap; }
 .dot { width: 8px; height: 8px; border-radius: var(--border-radius-full); background: var(--color-text-disabled); flex: none; }
 .dot.ok { background: var(--color-text-success); }
@@ -234,11 +239,11 @@ button { font: inherit; color: inherit; cursor: pointer; }
 
 /* the work area: Home is the desktop, the windows (the dock) over it. The dock lets clicks through to the desktop
    except on a window, and takes them all while a window is dragged (to show where it would dock). */
-.body { flex: 1; display: flex; min-height: 0; }
-.work { position: relative; flex: 1; min-width: 0; background: var(--s-desktop); }
+.body { position: relative; flex: 1; display: flex; min-height: 0; }
+.work { position: relative; flex: 1; min-width: 0; }
 #dock { position: absolute; inset: 0; z-index: 1; pointer-events: none; }
 #dock .dv-groupview, #dock .dv-render-overlay, #dock .dv-resize-container, #dock .dv-sash, #dock.dragging, #dock.dragging * { pointer-events: auto; }
-.home { position: absolute; inset: 0; z-index: 0; overflow: auto; padding: var(--s-space-7) var(--s-space-5); }
+.home { position: absolute; inset: var(--s-bar) 0 0; z-index: 0; overflow: auto; background: var(--s-desktop); padding: var(--s-space-7) var(--s-space-5); }
 .home-inner { max-width: 1040px; margin: 0 auto; }
 .home h1 { font-size: var(--font-heading-2xl-size); line-height: var(--font-heading-2xl-line-height); letter-spacing: -0.01em; }
 .lede { margin: var(--s-space-2) 0 0; font-size: var(--font-text-lg-size); line-height: 26px; color: var(--color-text-secondary); max-width: 62ch; }
@@ -267,9 +272,9 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .web-frame { display: block; width: 100%; height: 100%; border: 0; background: var(--color-background-primary); }
 a.btn { text-decoration: none; display: inline-flex; align-items: center; }
 
-/* the Developer drawer */
+/* the Settings and Developer drawers, below the bar */
 .dev {
-  flex: none; width: 400px; max-width: 45vw; display: flex; flex-direction: column; min-height: 0;
+  flex: none; margin-top: var(--s-bar); width: 400px; max-width: 45vw; display: flex; flex-direction: column; min-height: 0;
   background: var(--color-background-primary); border-left: var(--border-width-regular) solid var(--color-border-secondary);
 }
 .dev-head { display: flex; align-items: center; gap: var(--s-space-2); padding: var(--s-space-3) var(--s-space-4); border-bottom: var(--border-width-regular) solid var(--color-border-secondary); }
@@ -308,7 +313,7 @@ a.btn { text-decoration: none; display: inline-flex; align-items: center; }
   --dv-paneview-header-border-color: var(--color-border-secondary);
   --dv-paneview-active-outline-color: var(--color-ring-primary);
   --dv-tabs-and-actions-container-font-size: var(--font-text-md-size);
-  --dv-tabs-and-actions-container-height: 40px;
+  --dv-tabs-and-actions-container-height: var(--s-bar);
   --dv-icon-hover-background-color: var(--color-background-ghost);
   --dv-active-sash-color: var(--s-accent);
   --dv-drag-over-background-color: rgba(23, 70, 199, 0.18);
@@ -320,7 +325,7 @@ a.btn { text-decoration: none; display: inline-flex; align-items: center; }
   --dv-floating-titlebar-border-bottom: var(--border-width-regular) solid var(--color-border-secondary);
   font-family: var(--font-sans);
 }
-#dock .dv-tabs-and-actions-container { border-bottom: var(--border-width-regular) solid var(--color-border-secondary); }
+#dock .dv-tabs-and-actions-container { box-sizing: border-box; border-bottom: var(--border-width-regular) solid var(--color-border-secondary); }
 #dock .dv-tab.dv-active-tab { box-shadow: inset 0 -2px 0 var(--s-accent); }
 #dock .dv-default-tab { padding: 0 var(--s-space-2) 0 var(--s-space-3); }
 .vtab-content { display: flex; align-items: baseline; gap: 6px; white-space: nowrap; }
@@ -347,7 +352,7 @@ iframe.view-frame { display: block; width: 100%; height: 100%; border: 0; backgr
 }
 
 /* Settings: a form in the drawer (.dev) */
-.fields { display: grid; grid-template-columns: max-content 1fr; gap: var(--s-space-2) var(--s-space-3); align-items: center; font-size: var(--font-text-sm-size); }
+.fields { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--s-space-2) var(--s-space-3); align-items: center; font-size: var(--font-text-sm-size); }
 .fields label { color: var(--color-text-secondary); }
 .fields select, .fields input[type="range"] { font: inherit; max-width: 100%; }
 .fields .pair { display: flex; align-items: center; gap: var(--s-space-2); }

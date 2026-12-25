@@ -8,7 +8,7 @@ export const SETTINGS_KEY = 'viewspace.settings.v1';
 export const SETTINGS = {
   appearance: { default: 'system', choices: ['system', 'light', 'dark'] },
   // where a newly opened window goes (layout.js, placeNewView)
-  newWindows: { default: 'floating', choices: ['floating', 'split-then-tabs', 'tabs', 'split'] },
+  newWindows: { default: 'tabs', choices: ['tabs', 'split-then-tabs', 'split', 'floating'] },
   gap: { default: 0, min: 0, max: 24 },   // pixels between docked windows (Dockview's theme gap)
   floating: { default: true },            // windows may float over the others (shift-drag a tab)
   dragging: { default: true },            // tabs and windows may be dragged to another place
